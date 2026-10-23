@@ -1,0 +1,191 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Receipt expense tracker - Telegram webhook (Lambda Function URL) and SQS queue.
+  Everything here stays inside AWS always-free allowances at personal volume:
+  Lambda, SQS, IAM, a few CloudWatch alarms, SNS email and one budget.
+  No API Gateway (its free tier expired for this account), no S3, no Secrets Manager.
+
+Parameters:
+  TelegramWebhookSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    AllowedPattern: "[A-Za-z0-9_-]+"
+    Description: Random string, also passed to setWebhook as secret_token (python -c "import secrets; print(secrets.token_urlsafe(48))")
+  AllowedUserIds:
+    Type: String
+    Description: Comma-separated Telegram user ids allowed to use the bot
+  AlarmEmail:
+    Type: String
+    Description: Email that receives budget and queue alarms (confirm the SNS subscription email)
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 1
+
+Resources:
+  DeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600 # 14 days, the maximum
+
+  ReceiptQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600 # jobs survive the worker PC being off for up to 14 days
+      VisibilityTimeout: 300 # above the worst-case model run
+      ReceiveMessageWaitTimeSeconds: 20 # long polling by default
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeadLetterQueue.Arn
+        maxReceiveCount: 3 # keep in sync with MAX_RECEIVE_COUNT on the worker
+
+  WebhookFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../src
+      Handler: expense_tracker.webhook.handler.lambda_handler
+      Runtime: python3.13
+      Architectures: [arm64]
+      MemorySize: 128
+      Timeout: 10
+      # Caps how much a flood of requests can run at once. If deployment fails
+      # with "unreserved concurrency below minimum", remove this line: your
+      # account's concurrency quota is too low to reserve any.
+      ReservedConcurrentExecutions: 2
+      Environment:
+        Variables:
+          QUEUE_URL: !Ref ReceiptQueue
+          WEBHOOK_SECRET: !Ref TelegramWebhookSecret
+          ALLOWED_USER_IDS: !Ref AllowedUserIds
+      Policies:
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt ReceiptQueue.QueueName
+      FunctionUrlConfig:
+        AuthType: NONE # Telegram can't sign with IAM; the handler checks the secret header
+
+  WebhookLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${WebhookFunction}
+      RetentionInDays: 7
+
+  # Least-privilege identity for the home worker. Create its access key in the
+  # console (IAM > Users > this user > Security credentials) so the secret never
+  # passes through CloudFormation.
+  WorkerUser:
+    Type: AWS::IAM::User
+    Properties:
+      Policies:
+        - PolicyName: consume-receipt-queue
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:ChangeMessageVisibility
+                  - sqs:GetQueueAttributes
+                Resource: !GetAtt ReceiptQueue.Arn
+
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlarmEmail
+
+  # Doubles as the "worker is offline" notice.
+  QueueAgeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A receipt has waited over 2 hours - is the worker PC running?
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions: [{ Name: QueueName, Value: !GetAtt ReceiptQueue.QueueName }]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 7200
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  DeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A receipt failed 3 times and is in the dead-letter queue
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{ Name: QueueName, Value: !GetAtt DeadLetterQueue.QueueName }]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  # Normal long polling makes ~4,300 empty receives a day. Far more means a
+  # polling bug that could eat the 1M monthly request allowance.
+  RunawayPollingAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Unusually many SQS receives - check the worker's polling loop
+      Namespace: AWS/SQS
+      MetricName: NumberOfEmptyReceives
+      Dimensions: [{ Name: QueueName, Value: !GetAtt ReceiptQueue.QueueName }]
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 1000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  RunawayWebhookAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Unusually many webhook calls - someone may be hitting the Function URL
+      Namespace: AWS/Lambda
+      MetricName: Invocations
+      Dimensions: [{ Name: FunctionName, Value: !Ref WebhookFunction }]
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 500
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: !Ref MonthlyBudgetUsd, Unit: USD }
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 1 # percent of the budget: alert on the first cent spent
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlarmEmail }]
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlarmEmail }]
+
+Outputs:
+  WebhookUrl:
+    Description: Pass this to scripts/set_webhook.py
+    Value: !GetAtt WebhookFunctionUrl.FunctionUrl
+  QueueUrl:
+    Description: QUEUE_URL for the worker's .env
+    Value: !Ref ReceiptQueue
+  DeadLetterQueueUrl:
+    Value: !Ref DeadLetterQueue
+  WorkerUserName:
+    Description: Create an access key for this user and put it on the worker PC
+    Value: !Ref WorkerUser

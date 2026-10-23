@@ -1,0 +1,20 @@
+# systemd unit for the worker PC (Linux).
+#   sudo cp deploy/expense-worker.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now expense-worker
+#   journalctl -u expense-worker -f
+[Unit]
+Description=Receipt expense tracker worker
+After=network-online.target ollama.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=expenses
+WorkingDirectory=/opt/expense-tracker
+EnvironmentFile=/opt/expense-tracker/.env
+ExecStart=/opt/expense-tracker/.venv/bin/expense-worker
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

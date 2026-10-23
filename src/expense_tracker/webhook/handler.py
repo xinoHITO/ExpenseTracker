@@ -1,0 +1,146 @@
+"""AWS Lambda handler behind a Lambda Function URL, registered as the Telegram webhook.
+
+It does as little as possible: authenticate the request, pick the photo out of
+the update, put a small job on SQS and acknowledge the user. All heavy work
+happens on the home worker.
+
+Environment variables:
+    QUEUE_URL         SQS queue URL (set by the SAM template)
+    WEBHOOK_SECRET    must match the secret_token passed to setWebhook
+    ALLOWED_USER_IDS  comma-separated Telegram user ids allowed to use the bot
+
+Only the standard library and boto3 (bundled in the Lambda runtime) are used.
+"""
+
+from __future__ import annotations
+
+import base64
+import hmac
+import json
+import logging
+import os
+from typing import Any
+
+from expense_tracker.messages import ReceiptJob
+
+log = logging.getLogger()
+log.setLevel(logging.INFO)
+
+IMAGE_MIME_PREFIX = "image/"
+HELP_TEXT = (
+    "Send me a photo of a receipt and I'll record the expense.\n"
+    "Tip: you can add a caption such as a category (\"food\") and I'll use it."
+)
+
+_sqs = None
+
+
+def _sqs_client():
+    global _sqs
+    if _sqs is None:
+        import boto3
+
+        _sqs = boto3.client("sqs")
+    return _sqs
+
+
+def _allowed_user_ids() -> set[int]:
+    raw = os.environ.get("ALLOWED_USER_IDS", "")
+    return {int(x) for x in raw.replace(" ", "").split(",") if x}
+
+
+def _response(status: int, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {
+        "statusCode": status,
+        "headers": {"Content-Type": "application/json"},
+        "body": json.dumps(body or {}),
+    }
+
+
+def _reply(chat_id: int, text: str, reply_to: int | None = None) -> dict[str, Any]:
+    """Answer through the webhook response itself, which Telegram executes as a
+    Bot API call. This saves an outbound HTTPS request from the Lambda."""
+    payload: dict[str, Any] = {"method": "sendMessage", "chat_id": chat_id, "text": text}
+    if reply_to is not None:
+        payload["reply_parameters"] = {"message_id": reply_to}
+    return _response(200, payload)
+
+
+def _parse_body(event: dict[str, Any]) -> dict[str, Any]:
+    body = event.get("body") or ""
+    if event.get("isBase64Encoded"):
+        body = base64.b64decode(body).decode("utf-8")
+    return json.loads(body)
+
+
+def extract_job(update: dict[str, Any]) -> ReceiptJob | None:
+    """Return a job for a photo (or an image sent as a file), else None."""
+    message = update.get("message") or update.get("edited_message")
+    if not message:
+        return None
+
+    file_id = file_unique_id = None
+    if message.get("photo"):
+        # Telegram sends several sizes; the last one is the largest.
+        largest = message["photo"][-1]
+        file_id, file_unique_id = largest["file_id"], largest["file_unique_id"]
+    elif (doc := message.get("document")) and str(doc.get("mime_type", "")).startswith(
+        IMAGE_MIME_PREFIX
+    ):
+        file_id, file_unique_id = doc["file_id"], doc["file_unique_id"]
+
+    if not file_id:
+        return None
+
+    return ReceiptJob(
+        update_id=update["update_id"],
+        chat_id=message["chat"]["id"],
+        message_id=message["message_id"],
+        user_id=message["from"]["id"],
+        file_id=file_id,
+        file_unique_id=file_unique_id,
+        caption=message.get("caption"),
+        sent_at=message.get("date"),
+    )
+
+
+def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    expected = os.environ.get("WEBHOOK_SECRET", "")
+    provided = headers.get("x-telegram-bot-api-secret-token", "")
+    if not expected or not hmac.compare_digest(provided, expected):
+        # Reject before parsing anything, so random traffic costs almost nothing.
+        return _response(401)
+
+    try:
+        update = _parse_body(event)
+    except (ValueError, UnicodeDecodeError):
+        return _response(400)
+
+    message = update.get("message") or update.get("edited_message") or {}
+    sender = (message.get("from") or {}).get("id")
+    chat_id = (message.get("chat") or {}).get("id")
+
+    if sender not in _allowed_user_ids():
+        # 200 so Telegram does not retry; say nothing to strangers.
+        log.info("ignoring update %s from user %s", update.get("update_id"), sender)
+        return _response(200)
+
+    job = extract_job(update)
+    if job is None:
+        text = (message.get("text") or "").strip()
+        if chat_id is not None and (text.startswith("/start") or text.startswith("/help")):
+            return _reply(chat_id, HELP_TEXT)
+        if chat_id is not None:
+            return _reply(chat_id, "Please send a photo of a receipt.", message.get("message_id"))
+        return _response(200)
+
+    try:
+        _sqs_client().send_message(QueueUrl=os.environ["QUEUE_URL"], MessageBody=job.to_json())
+    except Exception:
+        # Non-2xx makes Telegram redeliver the update later.
+        log.exception("failed to enqueue update %s", job.update_id)
+        return _response(500)
+
+    log.info("enqueued update %s", job.update_id)
+    return _reply(job.chat_id, "🧾 Received, processing…", job.message_id)
