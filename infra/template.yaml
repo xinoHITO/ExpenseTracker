@@ -48,10 +48,6 @@ Resources:
       Architectures: [arm64]
       MemorySize: 128
       Timeout: 10
-      # Caps how much a flood of requests can run at once. If deployment fails
-      # with "unreserved concurrency below minimum", remove this line: your
-      # account's concurrency quota is too low to reserve any.
-      ReservedConcurrentExecutions: 2
       Environment:
         Variables:
           QUEUE_URL: !Ref ReceiptQueue
