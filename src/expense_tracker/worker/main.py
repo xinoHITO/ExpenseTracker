@@ -9,6 +9,7 @@ import boto3
 
 from .config import get_settings
 from .consumer import QueueConsumer
+from .editor import ExpenseEditor
 from .db import ExpenseStore, init_db, make_engine
 from .extractor import OllamaExtractor
 from .processor import ReceiptProcessor
@@ -22,8 +23,10 @@ def build_consumer() -> QueueConsumer:
         raise SystemExit(f"missing settings: {', '.join(n.upper() for n in missing)} (see .env.example)")
     engine = make_engine(s.database_url)
     init_db(engine)
+    telegram = TelegramClient(s.telegram_bot_token)
+    store = ExpenseStore(engine)
     processor = ReceiptProcessor(
-        telegram=TelegramClient(s.telegram_bot_token),
+        telegram=telegram,
         extractor=OllamaExtractor(
             base_url=s.ollama_url,
             model=s.ollama_model,
@@ -36,7 +39,7 @@ def build_consumer() -> QueueConsumer:
             num_ctx=s.ollama_num_ctx,
             debug=s.debug_mode,
         ),
-        store=ExpenseStore(engine),
+        store=store,
         max_image_side=s.max_image_side,
     )
     return QueueConsumer(
@@ -48,6 +51,7 @@ def build_consumer() -> QueueConsumer:
         ),
         queue_url=s.queue_url,
         processor=processor,
+        editor=ExpenseEditor(telegram, store),
         wait_seconds=s.sqs_wait_seconds,
         max_receive_count=s.max_receive_count,
     )

@@ -64,8 +64,16 @@ class FakeTelegram:
             raise TelegramFileGone("file is too old")
         return self.image
 
-    def send_message(self, chat_id, text, reply_to=None):
+    def send_message(self, chat_id, text, reply_to=None, reply_markup=None):
         self.sent.append((chat_id, text))
+        self.markups = getattr(self, "markups", []) + [reply_markup]
+        return 500 + len(self.sent)
+
+    def edit_message(self, chat_id, message_id, text, reply_markup=None):
+        self.edited = getattr(self, "edited", []) + [(message_id, text)]
+
+    def edit_markup(self, chat_id, message_id, reply_markup):
+        self.markup_edits = getattr(self, "markup_edits", []) + [(message_id, reply_markup)]
 
 
 @pytest.fixture
@@ -331,3 +339,105 @@ def test_consumer_drops_permanent_failure_and_records_it(sqs_queue, job, jpeg_by
     assert "couldn't process" in tg.sent[0][1]
     with store._sessions() as s:
         assert s.query(FailedJob).count() == 1
+
+
+# --- editing from Telegram -------------------------------------------------
+
+from expense_tracker.messages import EditEvent, parse_job  # noqa: E402
+from expense_tracker.worker.editor import ExpenseEditor, InvalidValue, parse_total  # noqa: E402
+
+
+def ev(kind="button", **kw) -> EditEvent:
+    base = dict(update_id=2000, chat_id=42, user_id=42, kind=kind, message_id=300)
+    return EditEvent(**{**base, **kw})
+
+
+@pytest.fixture
+def saved(job, jpeg_bytes, store):
+    tg = FakeTelegram(jpeg_bytes)
+    proc = ReceiptProcessor(tg, ollama([json.dumps(dict(GOOD, merchant=None))]), store)
+    expense = proc.process(job)
+    return tg, store, expense, ExpenseEditor(tg, store)
+
+
+def test_summary_has_an_edit_button(saved):
+    tg, _, expense, _ = saved
+    assert tg.markups[0]["inline_keyboard"][0][0]["callback_data"] == f"e:{expense.id}"
+
+
+def test_edit_events_round_trip_through_the_queue_format():
+    e = ev(data="e:1")
+    assert parse_job(e.to_json()) == e
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [("23.60", "23.60"), ("23,60", "23.60"), ("S/ 1,234.50", "1234.50"), ("1.234,50", "1234.50"), ("S/. 5", "5.00")],
+)
+def test_parse_total(text, expected):
+    assert parse_total(text) == Decimal(expected)
+
+
+@pytest.mark.parametrize("text", ["abc", "0", ""])
+def test_parse_total_rejects_nonsense(text):
+    with pytest.raises(InvalidValue):
+        parse_total(text)
+
+
+def test_edit_button_opens_field_menu_and_close_restores(saved):
+    tg, _, expense, editor = saved
+    editor.handle(ev(data=f"e:{expense.id}"))
+    editor.handle(ev(data=f"x:{expense.id}"))
+    menu, closed = [m for _, m in tg.markup_edits]
+    assert len(menu["inline_keyboard"]) == 3
+    assert closed["inline_keyboard"][0][0]["callback_data"] == f"e:{expense.id}"
+
+
+def test_pick_category_from_buttons_updates_the_message(saved):
+    tg, store, expense, editor = saved
+    editor.handle(ev(data=f"f:{expense.id}:category"))
+    assert any(b["callback_data"] == f"v:{expense.id}:category:fuel" for r in tg.markup_edits[0][1]["inline_keyboard"] for b in r)
+    editor.handle(ev(data=f"v:{expense.id}:category:fuel"))
+    assert store.get(expense.id).category == "fuel"
+    assert "fuel" in tg.edited[0][1] and tg.edited[0][0] == 300
+
+
+def test_typed_reply_changes_total_and_clears_review_flag(saved):
+    tg, store, expense, editor = saved
+    assert store.get(expense.id).needs_review  # merchant was missing
+    editor.handle(ev(data=f"f:{expense.id}:total", message_id=300))
+    prompt_id = 500 + len(tg.sent)
+    assert tg.markups[-1]["force_reply"] is True
+
+    editor.handle(ev("reply", message_id=310, text="S/ 99,90", reply_to_message_id=prompt_id))
+    updated = store.get(expense.id)
+    assert updated.total == Decimal("99.90") and not updated.needs_review
+    assert "PEN 99.90" in tg.edited[-1][1] and tg.edited[-1][0] == 300
+    assert store.get_pending(42, prompt_id) is None
+
+
+def test_bad_value_keeps_the_prompt_open(saved):
+    tg, store, expense, editor = saved
+    editor.handle(ev(data=f"f:{expense.id}:date"))
+    prompt_id = 500 + len(tg.sent)
+    editor.handle(ev("reply", message_id=311, text="soon", reply_to_message_id=prompt_id))
+    assert "couldn't read" in tg.sent[-1][1]
+    assert store.get_pending(42, prompt_id) is not None
+    editor.handle(ev("reply", message_id=312, text="05/10/2026", reply_to_message_id=prompt_id))
+    assert store.get(expense.id).purchase_date == dt.date(2026, 10, 5)
+
+
+def test_other_chats_cannot_edit_an_expense(saved):
+    tg, store, expense, editor = saved
+    editor.handle(ev(chat_id=99, data=f"v:{expense.id}:category:fuel"))
+    assert store.get(expense.id).category == "groceries"
+
+
+def test_consumer_routes_edit_events_and_deletes_them(sqs_queue, saved):
+    sqs, url = sqs_queue
+    tg, store, expense, editor = saved
+    sqs.send_message(QueueUrl=url, MessageBody=ev(data=f"v:{expense.id}:payment:cash").to_json())
+    proc = ReceiptProcessor(tg, ollama([]), store)
+    QueueConsumer(sqs, url, proc, editor=editor, wait_seconds=1).poll_once()
+    assert count(sqs, url) == 0
+    assert store.get(expense.id).payment_method == "cash"

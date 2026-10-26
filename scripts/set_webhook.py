@@ -46,7 +46,7 @@ def main() -> None:
             "setWebhook",
             url=sys.argv[2],
             secret_token=os.environ["WEBHOOK_SECRET"],
-            allowed_updates=["message"],
+            allowed_updates=["message", "callback_query"],
             drop_pending_updates=False,
             max_connections=2,
         )

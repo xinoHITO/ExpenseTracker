@@ -37,8 +37,30 @@ class TelegramClient:
         resp.raise_for_status()
         return resp.content
 
-    def send_message(self, chat_id: int, text: str, reply_to: int | None = None) -> None:
+    def send_message(
+        self, chat_id: int, text: str, reply_to: int | None = None, reply_markup: dict | None = None
+    ) -> int:
+        """Send a message and return its message id."""
         params: dict = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
         if reply_to is not None:
             params["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
-        self._call("sendMessage", **params)
+        if reply_markup is not None:
+            params["reply_markup"] = reply_markup
+        return self._call("sendMessage", **params)["message_id"]
+
+    def edit_message(self, chat_id: int, message_id: int, text: str, reply_markup: dict | None = None) -> None:
+        params: dict = {"chat_id": chat_id, "message_id": message_id, "text": text, "parse_mode": "HTML"}
+        if reply_markup is not None:
+            params["reply_markup"] = reply_markup
+        self._edit("editMessageText", **params)
+
+    def edit_markup(self, chat_id: int, message_id: int, reply_markup: dict) -> None:
+        self._edit("editMessageReplyMarkup", chat_id=chat_id, message_id=message_id, reply_markup=reply_markup)
+
+    def _edit(self, method: str, **params) -> None:
+        try:
+            self._call(method, **params)
+        except TelegramError as exc:
+            # Tapping a button twice re-sends identical content, which Telegram rejects.
+            if "message is not modified" not in str(exc):
+                raise

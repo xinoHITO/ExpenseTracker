@@ -4,7 +4,7 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from expense_tracker.messages import ReceiptJob
+from expense_tracker.messages import ReceiptJob, parse_job
 from expense_tracker.webhook import handler
 
 SECRET = "s" * 40
@@ -102,3 +102,47 @@ def test_queue_failure_returns_500_so_telegram_retries(queue, monkeypatch):
     monkeypatch.setenv("QUEUE_URL", "https://sqs.us-east-1.amazonaws.com/123456789012/missing")
     resp = handler.lambda_handler(make_event(photo_update()), None)
     assert resp["statusCode"] == 500
+
+
+def test_button_tap_is_enqueued_and_acknowledged(queue):
+    sqs, url = queue
+    update = {
+        "update_id": 8,
+        "callback_query": {
+            "id": "cb1",
+            "from": {"id": 42},
+            "data": "e:5",
+            "message": {"message_id": 30, "chat": {"id": 42}},
+        },
+    }
+    resp = handler.lambda_handler(make_event(update), None)
+    assert json.loads(resp["body"]) == {"method": "answerCallbackQuery", "callback_query_id": "cb1"}
+    [msg] = received(sqs, url)
+    event = parse_job(msg["Body"])
+    assert event.kind == "button" and event.data == "e:5" and event.message_id == 30
+
+
+def test_reply_text_is_enqueued_as_edit(queue):
+    sqs, url = queue
+    update = {
+        "update_id": 9,
+        "message": {
+            "message_id": 31,
+            "from": {"id": 42},
+            "chat": {"id": 42},
+            "text": "Tambo",
+            "reply_to_message_id": 0,
+            "reply_to_message": {"message_id": 30},
+        },
+    }
+    handler.lambda_handler(make_event(update), None)
+    [msg] = received(sqs, url)
+    event = parse_job(msg["Body"])
+    assert event.kind == "reply" and event.text == "Tambo" and event.reply_to_message_id == 30
+
+
+def test_button_tap_from_unknown_user_is_ignored(queue):
+    sqs, url = queue
+    update = {"update_id": 10, "callback_query": {"id": "x", "from": {"id": 5}, "data": "e:1", "message": {"message_id": 1, "chat": {"id": 5}}}}
+    resp = handler.lambda_handler(make_event(update), None)
+    assert resp["statusCode"] == 200 and received(sqs, url) == []

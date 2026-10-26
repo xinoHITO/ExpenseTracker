@@ -33,3 +33,33 @@ class ReceiptJob:
         data = json.loads(body)
         known = {f for f in cls.__dataclass_fields__}
         return cls(**{k: v for k, v in data.items() if k in known})
+
+
+@dataclass(frozen=True)
+class EditEvent:
+    """A button tap or a typed reply from the user, used to correct a stored expense."""
+
+    update_id: int
+    chat_id: int
+    user_id: int
+    kind: str  # "button" or "reply"
+    message_id: int  # the message the button is on, or the user's reply
+    data: str | None = None  # callback data of the tapped button
+    text: str | None = None  # text of the reply
+    reply_to_message_id: int | None = None
+    version: int = SCHEMA_VERSION
+
+    def to_json(self) -> str:
+        return json.dumps({"type": "edit", **asdict(self)}, separators=(",", ":"))
+
+    @classmethod
+    def from_json(cls, body: str) -> "EditEvent":
+        data = json.loads(body)
+        known = {f for f in cls.__dataclass_fields__}
+        return cls(**{k: v for k, v in data.items() if k in known})
+
+
+def parse_job(body: str) -> "ReceiptJob | EditEvent":
+    if json.loads(body).get("type") == "edit":
+        return EditEvent.from_json(body)
+    return ReceiptJob.from_json(body)

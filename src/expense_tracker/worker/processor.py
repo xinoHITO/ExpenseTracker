@@ -35,6 +35,10 @@ def format_summary(e: Expense) -> str:
     return "\n".join(lines)
 
 
+def edit_button(expense_id: int) -> dict:
+    return {"inline_keyboard": [[{"text": "✏️ Edit", "callback_data": f"e:{expense_id}"}]]}
+
+
 class ReceiptProcessor:
     def __init__(
         self,
@@ -77,7 +81,9 @@ class ReceiptProcessor:
             return existing
 
         log.info("stored update %s as expense #%s", job.update_id, expense.id)
-        self.telegram.send_message(job.chat_id, format_summary(expense), reply_to=job.message_id)
+        self.telegram.send_message(
+            job.chat_id, format_summary(expense), reply_to=job.message_id, reply_markup=edit_button(expense.id)
+        )
         return expense
 
     def notify_failure(self, job: ReceiptJob, reason: str) -> None:

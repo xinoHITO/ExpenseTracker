@@ -21,7 +21,7 @@ import logging
 import os
 from typing import Any
 
-from expense_tracker.messages import ReceiptJob
+from expense_tracker.messages import EditEvent, ReceiptJob
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -104,6 +104,46 @@ def extract_job(update: dict[str, Any]) -> ReceiptJob | None:
     )
 
 
+def extract_edit(update: dict[str, Any]) -> EditEvent | None:
+    """A tap on a button of one of our messages, or a text reply to one."""
+    if cq := update.get("callback_query"):
+        message = cq.get("message") or {}
+        if not cq.get("data") or not message:
+            return None
+        return EditEvent(
+            update_id=update["update_id"],
+            chat_id=message["chat"]["id"],
+            user_id=cq["from"]["id"],
+            kind="button",
+            message_id=message["message_id"],
+            data=cq["data"],
+        )
+    message = update.get("message") or {}
+    replied = message.get("reply_to_message")
+    if replied and message.get("text"):
+        return EditEvent(
+            update_id=update["update_id"],
+            chat_id=message["chat"]["id"],
+            user_id=message["from"]["id"],
+            kind="reply",
+            message_id=message["message_id"],
+            text=message["text"],
+            reply_to_message_id=replied["message_id"],
+        )
+    return None
+
+
+def _enqueue(body: str, update_id: int) -> bool:
+    try:
+        _sqs_client().send_message(QueueUrl=os.environ["QUEUE_URL"], MessageBody=body)
+    except Exception:
+        # Non-2xx makes Telegram redeliver the update later.
+        log.exception("failed to enqueue update %s", update_id)
+        return False
+    log.info("enqueued update %s", update_id)
+    return True
+
+
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
     expected = os.environ.get("WEBHOOK_SECRET", "")
@@ -117,8 +157,9 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     except (ValueError, UnicodeDecodeError):
         return _response(400)
 
+    callback = update.get("callback_query")
     message = update.get("message") or update.get("edited_message") or {}
-    sender = (message.get("from") or {}).get("id")
+    sender = ((callback or message).get("from") or {}).get("id")
     chat_id = (message.get("chat") or {}).get("id")
 
     if sender not in _allowed_user_ids():
@@ -127,6 +168,13 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         return _response(200)
 
     job = extract_job(update)
+    if job is None and (edit := extract_edit(update)) is not None:
+        if not _enqueue(edit.to_json(), edit.update_id):
+            return _response(500)
+        if callback:
+            # Stops the spinner on the button; the worker does the actual edit.
+            return _response(200, {"method": "answerCallbackQuery", "callback_query_id": callback["id"]})
+        return _response(200)
     if job is None:
         text = (message.get("text") or "").strip()
         if chat_id is not None and (text.startswith("/start") or text.startswith("/help")):
@@ -135,12 +183,6 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             return _reply(chat_id, "Please send a photo of a receipt.", message.get("message_id"))
         return _response(200)
 
-    try:
-        _sqs_client().send_message(QueueUrl=os.environ["QUEUE_URL"], MessageBody=job.to_json())
-    except Exception:
-        # Non-2xx makes Telegram redeliver the update later.
-        log.exception("failed to enqueue update %s", job.update_id)
+    if not _enqueue(job.to_json(), job.update_id):
         return _response(500)
-
-    log.info("enqueued update %s", job.update_id)
     return _reply(job.chat_id, "🧾 Received, processing…", job.message_id)

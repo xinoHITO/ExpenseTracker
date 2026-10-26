@@ -83,6 +83,19 @@ class FailedJob(Base):
     failed_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
+class PendingEdit(Base):
+    """A 'send me the new value' prompt waiting for the user's reply."""
+
+    __tablename__ = "pending_edits"
+
+    prompt_message_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    chat_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    expense_id: Mapped[int] = mapped_column(ForeignKey("expenses.id"))
+    field: Mapped[str] = mapped_column(String(32))
+    summary_message_id: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
 def make_engine(url: str) -> Engine:
     return create_engine(url, pool_pre_ping=True)
 
@@ -135,6 +148,41 @@ class ExpenseStore:
         with self._sessions.begin() as s:
             s.add(expense)
         return expense
+
+    def get(self, expense_id: int) -> Expense | None:
+        with self._sessions() as s:
+            return s.get(Expense, expense_id)
+
+    def update_fields(self, expense_id: int, **fields) -> Expense:
+        """Apply a manual correction. A human has now checked the record, so the review flag clears."""
+        with self._sessions.begin() as s:
+            expense = s.get(Expense, expense_id)
+            for name, value in fields.items():
+                setattr(expense, name, value)
+            expense.needs_review = False
+            expense.review_notes = None
+        return expense
+
+    def add_pending(self, chat_id: int, prompt_message_id: int, expense_id: int, field: str, summary_message_id: int) -> None:
+        with self._sessions.begin() as s:
+            s.merge(
+                PendingEdit(
+                    chat_id=chat_id,
+                    prompt_message_id=prompt_message_id,
+                    expense_id=expense_id,
+                    field=field,
+                    summary_message_id=summary_message_id,
+                )
+            )
+
+    def get_pending(self, chat_id: int, prompt_message_id: int) -> PendingEdit | None:
+        with self._sessions() as s:
+            return s.get(PendingEdit, (prompt_message_id, chat_id))
+
+    def clear_pending(self, chat_id: int, prompt_message_id: int) -> None:
+        with self._sessions.begin() as s:
+            if row := s.get(PendingEdit, (prompt_message_id, chat_id)):
+                s.delete(row)
 
     def record_failure(self, job: ReceiptJob, error: str, attempts: int) -> None:
         with self._sessions.begin() as s:
