@@ -326,7 +326,7 @@ def test_consumer_notifies_on_last_attempt(sqs_queue, job, jpeg_bytes, store):
     tg = FakeTelegram(jpeg_bytes)
     proc = ReceiptProcessor(tg, ollama(["{", "{"]), store)
     QueueConsumer(sqs, url, proc, wait_seconds=1, max_receive_count=1).poll_once()
-    assert len(tg.sent) == 1 and "dead-letter" in tg.sent[0][1]
+    assert len(tg.sent) == 1 and "cola de errores" in tg.sent[0][1]
 
 
 def test_consumer_drops_permanent_failure_and_records_it(sqs_queue, job, jpeg_bytes, store):
