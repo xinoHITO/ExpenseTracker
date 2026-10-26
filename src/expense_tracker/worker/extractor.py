@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 import httpx
 from pydantic import ValidationError
 
-from .schema import Category, ReceiptExtraction, sanity_issues
+from .schema import Category,PaymentMethod, ReceiptExtraction, sanity_issues
 
 log = logging.getLogger(__name__)
 
@@ -20,9 +20,10 @@ PROMPT = """You read photos of purchase receipts and return their data as JSON.
 Rules:
 - Use only what is printed on the receipt. Use null for anything you cannot read.
 - "total" is the final amount paid (after tax and discounts), as a number.
-- "purchase_date" uses YYYY-MM-DD. Receipts from Peru usually print dates as DD/MM/YYYY.
+- "purchase_date" uses YYYY-MM-DD. Look for the date near the texts "Fecha" or "Fecha y hora". Yape and plin receipts use this date format "23 Oct 2026" or "23 oct 2026". If you don't find it at all try to read it from raw_text after you extract text for it.
 - "currency" is an ISO 4217 code. "S/" means PEN. If no currency is shown, use {default_currency}.
 - "tax" is the total tax line (IGV, VAT, IVA) if printed.
+- "payment_method" is one of: {payment_methods}
 - "category" must be one of: {categories}.
 - "line_items" lists each purchased item with its line amount.
 - "raw_text" is all the legible text, top to bottom.
@@ -67,6 +68,7 @@ class OllamaExtractor:
         return PROMPT.format(
             default_currency=self.default_currency,
             categories=", ".join(c.value for c in Category),
+            payment_methods= ", ".join(c.value for c in PaymentMethod),
             hint=hint,
         )
 

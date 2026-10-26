@@ -7,6 +7,13 @@ from enum import Enum
 
 from pydantic import BaseModel, Field
 
+class PaymentMethod(str, Enum):
+    yape = "yape"
+    plin = "plin"
+    cash = "cash"
+    card = "card"
+    transfer = "transfer"    
+    other = "other"
 
 class Category(str, Enum):
     groceries = "groceries"
