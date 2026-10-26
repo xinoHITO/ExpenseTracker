@@ -181,7 +181,8 @@ class OllamaExtractor:
         today = today or dt.date.today()
         raw_text: str | None = None
         self._usage = []
-
+        if self.debug:
+            print(f"extract data from receipt photo | Caption:{caption}")
         if self.mode == "two_step":
             raw_text = self.transcribe(image)
             out = self._structured(self.text_model, self._fill(TEXT_PROMPT, caption, text=raw_text), "structure")
