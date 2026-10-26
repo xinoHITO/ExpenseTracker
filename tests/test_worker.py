@@ -140,6 +140,25 @@ def test_prepare_image_defaults_to_1024(jpeg_bytes):
         assert max(img.size) == 1024
 
 
+def test_line_items_are_not_requested_by_default():
+    seen: list = []
+    result = ollama([json.dumps(GOOD)], requests=seen).extract(b"img", today=TODAY)
+    assert "line_items" not in seen[0]["format"]["properties"]
+    assert "line_items" not in seen[0]["messages"][0]["content"]
+    assert result.receipt.line_items == []
+    assert result.receipt.total == 23.6 and result.issues == []  # no "items don't add up" check without items
+
+
+def test_line_items_can_be_turned_on():
+    seen: list = []
+    ex = ollama([json.dumps(GOOD)], requests=seen)
+    ex.extract_line_items = True
+    result = ex.extract(b"img", today=TODAY)
+    assert "line_items" in seen[0]["format"]["properties"]
+    assert '"line_items" lists each purchased item' in seen[0]["messages"][0]["content"]
+    assert [i.description for i in result.receipt.line_items] == ["Agua", "Pan"]
+
+
 def test_num_ctx_is_sent_to_ollama_for_every_call():
     seen: list = []
     ex = ollama(["TAMBO 20/10/2026", json.dumps(GOOD)], mode="two_step", requests=seen, num_ctx=4096)
