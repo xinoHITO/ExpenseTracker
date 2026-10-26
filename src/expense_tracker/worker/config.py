@@ -34,7 +34,14 @@ class Settings(BaseSettings):
 
     # Local model served by Ollama
     ollama_url: str = "http://localhost:11434"
-    ollama_model: str = "qwen2.5vl:7b"
+    # Vision model: reads the receipt image.
+    ollama_model: str = "qwen2.5vl:3b"
+    # Text model for step 2 (text -> JSON). Empty reuses the vision model, which
+    # needs no extra memory. A separate small text model, e.g. "qwen2.5:3b",
+    # often follows the JSON format better; Ollama keeps only one loaded at a time.
+    ollama_text_model: str = ""
+    # "two_step": image -> text, then text -> JSON.  "single": image -> JSON in one go.
+    extraction_mode: str = "two_step"
     # Ollama keeps the model in memory this long after the last request, then
     # unloads it to free the GPU.
     ollama_keep_alive: str = "10m"

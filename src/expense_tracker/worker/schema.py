@@ -7,13 +7,6 @@ from enum import Enum
 
 from pydantic import BaseModel, Field
 
-class PaymentMethod(str, Enum):
-    yape = "yape"
-    plin = "plin"
-    cash = "cash"
-    card = "card"
-    transfer = "transfer"    
-    other = "other"
 
 class Category(str, Enum):
     groceries = "groceries"
@@ -28,6 +21,15 @@ class Category(str, Enum):
     education = "education"
     travel = "travel"
     services = "services"
+    other = "other"
+
+
+class PaymentMethod(str, Enum):
+    yape = "yape"
+    plin = "plin"
+    cash = "cash"
+    card = "card"
+    transfer = "transfer"
     other = "other"
 
 
@@ -51,6 +53,22 @@ class ReceiptExtraction(BaseModel):
     line_items: list[LineItem] = Field(default_factory=list)
     raw_text: str | None = Field(None, description="All legible text, top to bottom")
     confidence: float = Field(0.5, ge=0, le=1, description="Self-assessed confidence 0-1")
+
+
+class ModelOutput(BaseModel):
+    """What the model is asked to produce. The date stays as printed text and is
+    parsed in code (see dates.py); everything else maps onto ReceiptExtraction."""
+
+    merchant: str | None = None
+    date_text: str | None = Field(None, description="Purchase date copied exactly as printed, e.g. 20/10/2026")
+    total: float | None = Field(None, description="Grand total actually paid")
+    currency: str | None = Field(None, description="ISO 4217 code, e.g. PEN, USD")
+    tax: float | None = Field(None, description="Total tax (IGV/VAT) if shown")
+    category: Category = Category.other
+    payment_method: PaymentMethod | None = None
+    line_items: list[LineItem] = Field(default_factory=list)
+    raw_text: str | None = None
+    confidence: float = Field(0.5, ge=0, le=1, description="Confidence 0-1 that merchant, date and total are right")
 
 
 def sanity_issues(r: ReceiptExtraction, today: dt.date | None = None) -> list[str]:

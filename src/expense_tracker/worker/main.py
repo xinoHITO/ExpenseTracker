@@ -31,6 +31,8 @@ def build_consumer() -> QueueConsumer:
             timeout=s.ollama_timeout_seconds,
             default_currency=s.default_currency,
             review_threshold=s.review_confidence_threshold,
+            text_model=s.ollama_text_model,
+            mode=s.extraction_mode,
         ),
         store=ExpenseStore(engine),
         max_image_side=s.max_image_side,

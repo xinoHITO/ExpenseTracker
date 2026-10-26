@@ -1,4 +1,11 @@
-"""Receipt extraction with a local vision-language model served by Ollama."""
+"""Receipt extraction with local models served by Ollama.
+
+Two steps by default, because small models do each job better on its own:
+  1. a vision model transcribes the receipt to plain text;
+  2. a text model turns that text into structured JSON.
+The date is copied as printed and parsed in code (dates.py). Step 2 can use the
+same model as step 1 (no extra memory) or a separate small text model.
+"""
 
 from __future__ import annotations
 
@@ -11,24 +18,41 @@ from dataclasses import dataclass, field
 import httpx
 from pydantic import ValidationError
 
-from .schema import Category,PaymentMethod, ReceiptExtraction, sanity_issues
+from .dates import parse_receipt_date
+from .schema import Category, ModelOutput, PaymentMethod, ReceiptExtraction, sanity_issues
 
 log = logging.getLogger(__name__)
 
-PROMPT = """You read photos of purchase receipts and return their data as JSON.
-
-Rules:
-- Use only what is printed on the receipt. Use null for anything you cannot read.
+RULES = """Rules:
+- Use only what is on the receipt. Use null for anything you cannot find.
+- "merchant" is the business name.
+- "date_text" is the purchase date copied EXACTLY as printed (for example "20/10/2026" or "20 oct 2026"). Do not reformat or convert it. Look for it near the texts "Fecha" or "Fecha y hora". Yape and Plin receipts print it like "23 Oct 2026" or "23 oct 2026". Ignore due dates and print times.
 - "total" is the final amount paid (after tax and discounts), as a number.
-- "purchase_date" uses YYYY-MM-DD. Look for the date near the texts "Fecha" or "Fecha y hora". Yape and plin receipts use this date format "23 Oct 2026" or "23 oct 2026". If you don't find it at all try to read it from raw_text after you extract text for it.
-- "currency" is an ISO 4217 code. "S/" means PEN. If no currency is shown, use {default_currency}.
+- "currency" is an ISO 4217 code. "S/" means PEN. If none is shown, use {default_currency}.
 - "tax" is the total tax line (IGV, VAT, IVA) if printed.
-- "payment_method" is one of: {payment_methods}
+- "payment_method" is one of: {payment_methods}.
 - "category" must be one of: {categories}.
 - "line_items" lists each purchased item with its line amount.
-- "raw_text" is all the legible text, top to bottom.
 - "confidence" is how sure you are, from 0 to 1, that merchant, date and total are correct.
 {hint}"""
+
+VISION_PROMPT = """Transcribe all the text on this receipt, exactly as printed, line by line from top to bottom.
+Keep numbers, dates, prices and currency symbols exactly as they appear. Do not summarize, translate or add anything.
+Output only the transcribed text."""
+
+TEXT_PROMPT = """Below is the transcribed text of a purchase receipt. Extract its data as JSON.
+
+""" + RULES + """
+
+Receipt text:
+\"\"\"
+{text}
+\"\"\""""
+
+SINGLE_PROMPT = """You read photos of purchase receipts and return their data as JSON.
+
+""" + RULES + """
+- "raw_text" is all the legible text, top to bottom."""
 
 
 class ExtractionError(Exception):
@@ -56,60 +80,103 @@ class OllamaExtractor:
         default_currency: str = "PEN",
         review_threshold: float = 0.6,
         client: httpx.Client | None = None,
+        text_model: str = "",
+        mode: str = "two_step",
     ):
+        if mode not in {"two_step", "single"}:
+            raise ValueError(f"mode must be 'two_step' or 'single', got {mode!r}")
         self.model = model
+        # Empty text_model: reuse the vision model for step 2 (no second model in memory).
+        self.text_model = text_model or model
+        self.mode = mode
         self.keep_alive = keep_alive
         self.default_currency = default_currency
         self.review_threshold = review_threshold
         self._http = client or httpx.Client(base_url=base_url, timeout=timeout)
 
-    def _prompt(self, caption: str | None) -> str:
-        hint = f'\nThe sender added this note, which may name the category: "{caption}"' if caption else ""
-        return PROMPT.format(
+    def _fill(self, template: str, caption: str | None, **extra: str) -> str:
+        hint = f'- The sender added this note, which may name the category: "{caption}"' if caption else ""
+        return template.format(
             default_currency=self.default_currency,
             categories=", ".join(c.value for c in Category),
-            payment_methods= ", ".join(c.value for c in PaymentMethod),
+            payment_methods=", ".join(p.value for p in PaymentMethod),
             hint=hint,
+            **extra,
         )
 
-    def _ask(self, image_b64: str, prompt: str) -> str:
-        resp = self._http.post(
-            "/api/chat",
-            json={
-                "model": self.model,
-                "messages": [{"role": "user", "content": prompt, "images": [image_b64]}],
-                # Structured outputs: Ollama constrains decoding to this schema.
-                "format": ReceiptExtraction.model_json_schema(),
-                "stream": False,
-                "keep_alive": self.keep_alive,
-                "options": {"temperature": 0},
-            },
-        )
+    def _chat(self, model: str, prompt: str, images: list[str] | None = None, schema: dict | None = None) -> str:
+        message: dict = {"role": "user", "content": prompt}
+        if images:
+            message["images"] = images
+        body: dict = {
+            "model": model,
+            "messages": [message],
+            "stream": False,
+            "keep_alive": self.keep_alive,
+            "options": {"temperature": 0},
+        }
+        if schema:
+            body["format"] = schema  # structured output: decoding is constrained to this schema
+        resp = self._http.post("/api/chat", json=body)
         resp.raise_for_status()
         return resp.json()["message"]["content"]
 
-    def extract(self, image: bytes, caption: str | None = None, today: dt.date | None = None) -> ExtractionResult:
-        image_b64 = base64.b64encode(image).decode()
-        prompt = self._prompt(caption)
+    def _structured(self, model: str, prompt: str, images: list[str] | None = None) -> ModelOutput:
+        """One retry on invalid output; constrained decoding makes this rare."""
         last_error: Exception | None = None
-
-        # One retry on invalid output; constrained decoding makes this rare.
         for attempt in range(2):
-            content = self._ask(image_b64, prompt)
+            content = self._chat(model, prompt, images, ModelOutput.model_json_schema())
             try:
-                receipt = ReceiptExtraction.model_validate(json.loads(content))
-                break
+                return ModelOutput.model_validate(json.loads(content))
             except (json.JSONDecodeError, ValidationError) as exc:
                 log.warning("invalid model output (attempt %d): %s", attempt + 1, exc)
                 last_error = exc
-        else:
-            raise ExtractionError(f"model returned invalid JSON twice: {last_error}")
+        raise ExtractionError(f"model returned invalid JSON twice: {last_error}")
 
-        if not receipt.currency:
-            receipt.currency = self.default_currency
-        receipt.currency = receipt.currency.upper()
+    def transcribe(self, image: bytes) -> str:
+        """Step 1: image -> plain text."""
+        text = self._chat(self.model, VISION_PROMPT, [base64.b64encode(image).decode()]).strip()
+        if not text:
+            raise ExtractionError("vision model returned no text")
+        return text
+
+    def extract(self, image: bytes, caption: str | None = None, today: dt.date | None = None) -> ExtractionResult:
+        today = today or dt.date.today()
+        raw_text: str | None = None
+
+        if self.mode == "two_step":
+            raw_text = self.transcribe(image)
+            out = self._structured(self.text_model, self._fill(TEXT_PROMPT, caption, text=raw_text))
+            used = self.model if self.text_model == self.model else f"{self.model}+{self.text_model}"
+        else:
+            out = self._structured(
+                self.model, self._fill(SINGLE_PROMPT, caption), [base64.b64encode(image).decode()]
+            )
+            raw_text = out.raw_text
+            used = self.model
+
+        purchase_date = parse_receipt_date(out.date_text, today)
+        if purchase_date is None and raw_text:
+            # The model missed the date but the transcription may still contain one.
+            purchase_date = parse_receipt_date(raw_text, today)
+
+        receipt = ReceiptExtraction(
+            merchant=out.merchant,
+            purchase_date=purchase_date,
+            total=out.total,
+            currency=(out.currency or self.default_currency).upper(),
+            tax=out.tax,
+            category=out.category,
+            payment_method=out.payment_method.value if out.payment_method else None,
+            line_items=out.line_items,
+            raw_text=raw_text,
+            confidence=out.confidence,
+        )
 
         issues = sanity_issues(receipt, today=today)
+        if out.date_text and purchase_date is None:
+            issues = [i for i in issues if i != "no date found"]
+            issues.append(f'could not read the date "{out.date_text}"')
         if receipt.confidence < self.review_threshold:
             issues.append(f"low model confidence ({receipt.confidence:.2f})")
-        return ExtractionResult(receipt=receipt, issues=issues, model=self.model)
+        return ExtractionResult(receipt=receipt, issues=issues, model=used)

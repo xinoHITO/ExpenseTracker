@@ -10,7 +10,7 @@ Telegram ──webhook──▶ Lambda Function URL ──▶ SQS queue (+ dead-
                                                    │
                        Home worker PC ─────────────┘
                        ├─ downloads the photo from Telegram
-                       ├─ Ollama vision model → JSON (validated with Pydantic)
+                       ├─ Ollama: vision model reads the text, then JSON (validated with Pydantic)
                        ├─ SQLite / Postgres
                        └─ replies on Telegram
 ```
@@ -33,6 +33,8 @@ your home network needs no open ports.
 | `tests/` | Tests (SQS mocked with moto, Ollama and Telegram mocked) |
 
 ## Setup
+
+Step-by-step version with Windows and Linux commands: [SETUP.md](SETUP.md). Summary:
 
 ### 1. Telegram bot
 1. Talk to [@BotFather](https://t.me/BotFather), run `/newbot`, keep the token.
@@ -62,7 +64,7 @@ TELEGRAM_BOT_TOKEN=... WEBHOOK_SECRET=... python scripts/set_webhook.py set <Web
 ```
 
 What the template sets up for you, so billing stays at $0:
-- Lambda reserved concurrency 2, 128 MB, 10 s timeout, logs kept 7 days.
+- Lambda 128 MB, 10 s timeout, logs kept 7 days.
 - Requests without the Telegram secret header are rejected before any work.
 - SQS long polling (20 s): about 130K requests a month against a 1M allowance.
 - Alarms by email: a receipt waiting over 2 h (worker offline), anything in the
@@ -74,7 +76,7 @@ Also turn on MFA for the root user and, optionally, Cost Anomaly Detection.
 ### 3. Worker PC
 1. Install [Ollama](https://ollama.com) and pull a vision model. Pick one that fits your GPU:
    ```bash
-   ollama pull qwen2.5vl:7b    # roughly 8 GB of VRAM; try qwen2.5vl:3b on smaller GPUs
+   ollama pull qwen2.5vl:3b    # ~3 GB; also consider qwen3-vl:4b or gemma3:4b (see SETUP.md)
    ```
 2. Install the worker:
    ```bash

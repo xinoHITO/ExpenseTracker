@@ -48,6 +48,10 @@ Resources:
       Architectures: [arm64]
       MemorySize: 128
       Timeout: 10
+      # No reserved concurrency: new AWS accounts have a Lambda concurrency
+      # quota of 10, and reserving any would drop the unreserved pool below
+      # the required minimum of 10. Flood protection is the secret-header check
+      # plus RunawayWebhookAlarm and the budget alert below.
       Environment:
         Variables:
           QUEUE_URL: !Ref ReceiptQueue

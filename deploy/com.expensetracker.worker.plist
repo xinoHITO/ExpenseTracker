@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- macOS LaunchAgent: starts the worker at login and restarts it if it stops.
+     1. Replace /Users/YOURNAME/expensetracker with your project folder (3 places).
+     2. cp deploy/com.expensetracker.worker.plist ~/Library/LaunchAgents/
+     3. launchctl load ~/Library/LaunchAgents/com.expensetracker.worker.plist
+     Logs: /Users/YOURNAME/expensetracker/worker.log
+     Stop: launchctl unload ~/Library/LaunchAgents/com.expensetracker.worker.plist -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.expensetracker.worker</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/YOURNAME/expensetracker/.venv/bin/expense-worker</string>
+    </array>
+    <!-- The worker reads .env from here -->
+    <key>WorkingDirectory</key>
+    <string>/Users/YOURNAME/expensetracker</string>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+    <key>StandardOutPath</key>
+    <string>/Users/YOURNAME/expensetracker/worker.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/YOURNAME/expensetracker/worker.log</string>
+</dict>
+</plist>

@@ -33,8 +33,11 @@ def main() -> None:
         extractor = OllamaExtractor(
             s.ollama_url, s.ollama_model, s.ollama_keep_alive, s.ollama_timeout_seconds,
             s.default_currency, s.review_confidence_threshold,
+            text_model=s.ollama_text_model, mode=s.extraction_mode,
         )
-        result = extractor.extract(prepare_image(args.image.read_bytes(), s.max_image_side), args.caption)
+        image = prepare_image(args.image.read_bytes(), s.max_image_side)
+        result = extractor.extract(image, args.caption)
+        print(f"model: {result.model} ({s.extraction_mode})")
         print(json.dumps(result.receipt.model_dump(mode="json"), indent=2, ensure_ascii=False))
         print("issues:", result.issues or "none")
         return

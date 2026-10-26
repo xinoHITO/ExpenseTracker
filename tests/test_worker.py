@@ -10,6 +10,7 @@ from moto import mock_aws
 from PIL import Image
 
 from expense_tracker.worker.consumer import QueueConsumer
+from expense_tracker.worker.dates import parse_receipt_date
 from expense_tracker.worker.db import ExpenseStore, FailedJob, init_db, make_engine
 from expense_tracker.worker.extractor import ExtractionError, OllamaExtractor
 from expense_tracker.worker.preprocess import prepare_image
@@ -21,7 +22,7 @@ TODAY = dt.date(2026, 10, 23)
 
 GOOD = {
     "merchant": "Tambo",
-    "purchase_date": "2026-10-20",
+    "date_text": "20/10/2026",
     "total": 23.6,
     "currency": None,
     "tax": 3.6,
@@ -33,17 +34,24 @@ GOOD = {
 }
 
 
-def ollama(responses: list[str]) -> OllamaExtractor:
+def ollama(responses: list[str], mode: str = "single", text_model: str = "", requests: list | None = None) -> OllamaExtractor:
+    """Fake Ollama. In single mode every call needs an image and a JSON schema; in
+    two_step mode the first response is the transcription (image, no schema)."""
     calls = iter(responses)
 
     def handle(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
-        assert body["messages"][0]["images"]
-        assert body["format"]["type"] == "object"
+        if requests is not None:
+            requests.append(body)
+        has_image = bool(body["messages"][0].get("images"))
+        if mode == "single" or not has_image:
+            assert body["format"]["type"] == "object"
+        else:
+            assert "format" not in body
         return httpx.Response(200, json={"message": {"content": next(calls)}})
 
     client = httpx.Client(base_url="http://ollama", transport=httpx.MockTransport(handle))
-    return OllamaExtractor("http://ollama", "test-model", client=client)
+    return OllamaExtractor("http://ollama", "test-model", client=client, mode=mode, text_model=text_model)
 
 
 class FakeTelegram:
@@ -84,16 +92,82 @@ def test_extract_gives_up_after_two_bad_outputs():
         ollama(["{", "{"]).extract(b"img", today=TODAY)
 
 
+def test_two_step_transcribes_then_structures_and_parses_date_in_code():
+    seen: list = []
+    text = "TAMBO\nFECHA: 20/10/2026 14:33\nTOTAL S/ 23.60"
+    ex = ollama([text, json.dumps(GOOD)], mode="two_step", requests=seen)
+    result = ex.extract(b"img", today=TODAY)
+
+    assert result.receipt.purchase_date == dt.date(2026, 10, 20)
+    assert result.receipt.raw_text == text
+    assert len(seen) == 2
+    assert seen[0]["messages"][0]["images"] and not seen[1]["messages"][0].get("images")
+    assert text in seen[1]["messages"][0]["content"]  # step 2 sees the transcription
+    assert result.model == "test-model"  # same model for both steps
+
+
+def test_two_step_can_use_a_separate_text_model():
+    seen: list = []
+    ex = ollama(["TAMBO 20/10/2026", json.dumps(GOOD)], mode="two_step", text_model="qwen2.5:3b", requests=seen)
+    result = ex.extract(b"img", today=TODAY)
+    assert [r["model"] for r in seen] == ["test-model", "qwen2.5:3b"]
+    assert result.model == "test-model+qwen2.5:3b"
+
+
+def test_date_missing_from_model_is_recovered_from_transcription():
+    no_date = dict(GOOD, date_text=None)
+    result = ollama(["TAMBO\nFecha 20 oct 2026", json.dumps(no_date)], mode="two_step").extract(b"img", today=TODAY)
+    assert result.receipt.purchase_date == dt.date(2026, 10, 20)
+
+
+def test_unreadable_date_is_flagged_with_what_was_read():
+    bad = dict(GOOD, date_text="ayer por la tarde")
+    result = ollama([json.dumps(bad)]).extract(b"img", today=TODAY)
+    assert result.receipt.purchase_date is None
+    assert result.issues[0] == 'could not read the date "ayer por la tarde"'
+    assert "no date found" not in result.issues
+
+
+def test_empty_transcription_is_an_error():
+    with pytest.raises(ExtractionError):
+        ollama(["   "], mode="two_step").extract(b"img", today=TODAY)
+
+
 def test_sanity_flags_mismatch_future_date_and_low_confidence():
-    bad = dict(GOOD, total=100.0, purchase_date="2027-01-01", confidence=0.2)
+    bad = dict(GOOD, total=100.0, date_text="01/01/2027", confidence=0.2)
     result = ollama([json.dumps(bad)]).extract(b"img", today=TODAY)
     assert any("sum to" in i for i in result.issues)
     assert "date is in the future" in result.issues
     assert any("low model confidence" in i for i in result.issues)
 
 
+@pytest.mark.parametrize("text,expected", [
+    ("20/10/2026", dt.date(2026, 10, 20)),
+    ("20-10-26", dt.date(2026, 10, 20)),
+    ("2026-10-20", dt.date(2026, 10, 20)),
+    ("05/10/2026", dt.date(2026, 10, 5)),   # ambiguous: day-first wins
+    ("10/20/2026", dt.date(2026, 10, 20)),  # day-first impossible: month-first
+    ("20.10.2026 14:33", dt.date(2026, 10, 20)),
+    ("20 oct 2026", dt.date(2026, 10, 20)),
+    ("20 de Octubre de 2026", dt.date(2026, 10, 20)),
+    ("Oct 20, 2026", dt.date(2026, 10, 20)),
+    ("Fecha: 03/11/25 12:00", dt.date(2025, 11, 3)),
+    ("31/12/99", dt.date(1999, 12, 31)),
+    ("sin fecha", None),
+    ("", None),
+    (None, None),
+])
+def test_parse_receipt_date(text, expected):
+    assert parse_receipt_date(text, TODAY) == expected
+
+
+def test_day_first_in_the_future_falls_back_to_month_first():
+    assert parse_receipt_date("11/10/2026", dt.date(2026, 10, 12)) == dt.date(2026, 10, 11)
+    assert parse_receipt_date("12/10/2026", dt.date(2026, 10, 11)) == dt.date(2026, 10, 12)  # both ok: day-first (tomorrow)
+
+
 def test_items_excluding_tax_still_match():
-    r = ReceiptExtraction.model_validate(dict(GOOD, total=23.6, tax=3.6, line_items=[{"description": "x", "amount": 20}]))
+    r = ReceiptExtraction.model_validate(dict(GOOD, purchase_date="2026-10-20", total=23.6, tax=3.6, line_items=[{"description": "x", "amount": 20}]))
     assert sanity_issues(r, today=TODAY) == []
 
 
@@ -124,7 +198,7 @@ def test_telegram_download_and_expired_file():
 
 def test_process_stores_expense_and_replies(job, jpeg_bytes, store):
     tg = FakeTelegram(jpeg_bytes)
-    proc = ReceiptProcessor(tg, ollama([json.dumps(dict(GOOD, purchase_date=str(dt.date.today())))]), store)
+    proc = ReceiptProcessor(tg, ollama([json.dumps(dict(GOOD, date_text=dt.date.today().strftime("%d/%m/%Y")))]), store)
     expense = proc.process(job)
 
     assert expense.total == Decimal("23.60") and expense.currency == "PEN"
