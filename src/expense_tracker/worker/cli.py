@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import io
 import json
 import time
 from pathlib import Path
+
+from PIL import Image
 
 from .config import get_settings
 from .db import ExpenseStore, init_db, make_engine
@@ -36,6 +39,13 @@ def main() -> None:
             s.default_currency, s.review_confidence_threshold,
             text_model=s.ollama_text_model, mode=s.extraction_mode, num_ctx=s.ollama_num_ctx,
         )
+
+        width = 0
+        height = 0
+        with Image.open(io.BytesIO(args.image.read_bytes())) as img:
+            width = img.width
+            height = img.height
+
         image = prepare_image(args.image.read_bytes(), s.max_image_side)
         started = time.perf_counter()
         result = extractor.extract(image, args.caption)
@@ -45,7 +55,7 @@ def main() -> None:
         print("issues:", result.issues or "none")
         print(f"took {elapsed:.1f} s")
         if s.debug_mode:
-            print(f"image: {len(image) // 1024} KB, longest side capped at {s.max_image_side} px, context {s.ollama_num_ctx}")
+            print(f"image: {len(image) // 1024} KB, longest side {max(width,height)} px capped at {s.max_image_side} px, context {s.ollama_num_ctx}")
             for usage in result.usage:
                 print("tokens:", usage)
         return
