@@ -34,7 +34,7 @@ GOOD = {
 }
 
 
-def ollama(responses: list[str], mode: str = "single", text_model: str = "", requests: list | None = None, num_ctx: int | None = None) -> OllamaExtractor:
+def ollama(responses: list[str], mode: str = "single", text_model: str = "", requests: list | None = None, num_ctx: int | None = None, items: bool | None = True) -> OllamaExtractor:
     """Fake Ollama. In single mode every call needs an image and a JSON schema; in
     two_step mode the first response is the transcription (image, no schema)."""
     calls = iter(responses)
@@ -54,7 +54,8 @@ def ollama(responses: list[str], mode: str = "single", text_model: str = "", req
         )
 
     client = httpx.Client(base_url="http://ollama", transport=httpx.MockTransport(handle))
-    return OllamaExtractor("http://ollama", "test-model", client=client, mode=mode, text_model=text_model, num_ctx=num_ctx)
+    extra = {} if items is None else {"extract_line_items": items}  # None = the class default
+    return OllamaExtractor("http://ollama", "test-model", client=client, mode=mode, text_model=text_model, num_ctx=num_ctx, **extra)
 
 
 class FakeTelegram:
@@ -142,7 +143,7 @@ def test_prepare_image_defaults_to_1024(jpeg_bytes):
 
 def test_line_items_are_not_requested_by_default():
     seen: list = []
-    result = ollama([json.dumps(GOOD)], requests=seen).extract(b"img", today=TODAY)
+    result = ollama([json.dumps(GOOD)], requests=seen, items=None).extract(b"img", today=TODAY)
     assert "line_items" not in seen[0]["format"]["properties"]
     assert "line_items" not in seen[0]["messages"][0]["content"]
     assert result.receipt.line_items == []
@@ -151,9 +152,7 @@ def test_line_items_are_not_requested_by_default():
 
 def test_line_items_can_be_turned_on():
     seen: list = []
-    ex = ollama([json.dumps(GOOD)], requests=seen)
-    ex.extract_line_items = True
-    result = ex.extract(b"img", today=TODAY)
+    result = ollama([json.dumps(GOOD)], requests=seen, items=True).extract(b"img", today=TODAY)
     assert "line_items" in seen[0]["format"]["properties"]
     assert '"line_items" lists each purchased item' in seen[0]["messages"][0]["content"]
     assert [i.description for i in result.receipt.line_items] == ["Agua", "Pan"]
