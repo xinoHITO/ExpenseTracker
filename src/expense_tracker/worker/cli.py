@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import time
 from pathlib import Path
 
 from .config import get_settings
@@ -36,10 +37,13 @@ def main() -> None:
             text_model=s.ollama_text_model, mode=s.extraction_mode, num_ctx=s.ollama_num_ctx,
         )
         image = prepare_image(args.image.read_bytes(), s.max_image_side)
+        started = time.perf_counter()
         result = extractor.extract(image, args.caption)
+        elapsed = time.perf_counter() - started
         print(f"model: {result.model} ({s.extraction_mode})")
         print(json.dumps(result.receipt.model_dump(mode="json"), indent=2, ensure_ascii=False))
         print("issues:", result.issues or "none")
+        print(f"took {elapsed:.1f} s")
         return
 
     engine = make_engine(s.database_url)
