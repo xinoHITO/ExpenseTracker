@@ -60,10 +60,28 @@ class ExtractionError(Exception):
 
 
 @dataclass
+class CallUsage:
+    """Token counts Ollama reports for one model call."""
+
+    step: str  # "transcribe", "structure" or "single"
+    model: str
+    prompt_tokens: int | None  # includes the image tokens
+    output_tokens: int | None
+    done_reason: str | None  # "stop" is normal; "length" means the context or limit ran out
+
+    def __str__(self) -> str:
+        return (
+            f"{self.step} ({self.model}): prompt {self.prompt_tokens} tokens, "
+            f"output {self.output_tokens} tokens, finished: {self.done_reason}"
+        )
+
+
+@dataclass
 class ExtractionResult:
     receipt: ReceiptExtraction
     issues: list[str] = field(default_factory=list)
     model: str = ""
+    usage: list[CallUsage] = field(default_factory=list)
 
     @property
     def needs_review(self) -> bool:
@@ -83,6 +101,7 @@ class OllamaExtractor:
         text_model: str = "",
         mode: str = "two_step",
         num_ctx: int | None = None,
+        debug: bool = False,
     ):
         if mode not in {"two_step", "single"}:
             raise ValueError(f"mode must be 'two_step' or 'single', got {mode!r}")
@@ -92,6 +111,8 @@ class OllamaExtractor:
         self.mode = mode
         self.keep_alive = keep_alive
         self.num_ctx = num_ctx
+        self.debug = debug
+        self._usage: list[CallUsage] = []
         self.default_currency = default_currency
         self.review_threshold = review_threshold
         self._http = client or httpx.Client(base_url=base_url, timeout=timeout)
@@ -106,7 +127,9 @@ class OllamaExtractor:
             **extra,
         )
 
-    def _chat(self, model: str, prompt: str, images: list[str] | None = None, schema: dict | None = None) -> str:
+    def _chat(
+        self, model: str, prompt: str, step: str, images: list[str] | None = None, schema: dict | None = None
+    ) -> str:
         message: dict = {"role": "user", "content": prompt}
         if images:
             message["images"] = images
@@ -123,13 +146,20 @@ class OllamaExtractor:
             body["format"] = schema  # structured output: decoding is constrained to this schema
         resp = self._http.post("/api/chat", json=body)
         resp.raise_for_status()
-        return resp.json()["message"]["content"]
+        data = resp.json()
+        usage = CallUsage(step, model, data.get("prompt_eval_count"), data.get("eval_count"), data.get("done_reason"))
+        self._usage.append(usage)
+        if self.debug:
+            log.info("tokens: %s", usage)
+        if usage.done_reason == "length":
+            log.warning("%s call stopped because it ran out of room; consider a larger OLLAMA_NUM_CTX or smaller MAX_IMAGE_SIDE", step)
+        return data["message"]["content"]
 
-    def _structured(self, model: str, prompt: str, images: list[str] | None = None) -> ModelOutput:
+    def _structured(self, model: str, prompt: str, step: str, images: list[str] | None = None) -> ModelOutput:
         """One retry on invalid output; constrained decoding makes this rare."""
         last_error: Exception | None = None
         for attempt in range(2):
-            content = self._chat(model, prompt, images, ModelOutput.model_json_schema())
+            content = self._chat(model, prompt, step, images, ModelOutput.model_json_schema())
             try:
                 return ModelOutput.model_validate(json.loads(content))
             except (json.JSONDecodeError, ValidationError) as exc:
@@ -139,22 +169,27 @@ class OllamaExtractor:
 
     def transcribe(self, image: bytes) -> str:
         """Step 1: image -> plain text."""
-        text = self._chat(self.model, VISION_PROMPT, [base64.b64encode(image).decode()]).strip()
+        text = self._chat(self.model, VISION_PROMPT, "transcribe", [base64.b64encode(image).decode()]).strip()
         if not text:
-            raise ExtractionError("vision model returned no text")
+            last = self._usage[-1]
+            raise ExtractionError(
+                f"vision model returned no text (prompt {last.prompt_tokens} tokens, finished: {last.done_reason}); "
+                "the image may not fit the context: try a larger OLLAMA_NUM_CTX or a smaller MAX_IMAGE_SIDE"
+            )
         return text
 
     def extract(self, image: bytes, caption: str | None = None, today: dt.date | None = None) -> ExtractionResult:
         today = today or dt.date.today()
         raw_text: str | None = None
+        self._usage = []
 
         if self.mode == "two_step":
             raw_text = self.transcribe(image)
-            out = self._structured(self.text_model, self._fill(TEXT_PROMPT, caption, text=raw_text))
+            out = self._structured(self.text_model, self._fill(TEXT_PROMPT, caption, text=raw_text), "structure")
             used = self.model if self.text_model == self.model else f"{self.model}+{self.text_model}"
         else:
             out = self._structured(
-                self.model, self._fill(SINGLE_PROMPT, caption), [base64.b64encode(image).decode()]
+                self.model, self._fill(SINGLE_PROMPT, caption), "single", [base64.b64encode(image).decode()]
             )
             raw_text = out.raw_text
             used = self.model
@@ -183,4 +218,4 @@ class OllamaExtractor:
             issues.append(f'could not read the date "{out.date_text}"')
         if receipt.confidence < self.review_threshold:
             issues.append(f"low model confidence ({receipt.confidence:.2f})")
-        return ExtractionResult(receipt=receipt, issues=issues, model=used)
+        return ExtractionResult(receipt=receipt, issues=issues, model=used, usage=list(self._usage))

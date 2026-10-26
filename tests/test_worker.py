@@ -48,7 +48,10 @@ def ollama(responses: list[str], mode: str = "single", text_model: str = "", req
             assert body["format"]["type"] == "object"
         else:
             assert "format" not in body
-        return httpx.Response(200, json={"message": {"content": next(calls)}})
+        return httpx.Response(
+            200,
+            json={"message": {"content": next(calls)}, "prompt_eval_count": 2100, "eval_count": 50, "done_reason": "stop"},
+        )
 
     client = httpx.Client(base_url="http://ollama", transport=httpx.MockTransport(handle))
     return OllamaExtractor("http://ollama", "test-model", client=client, mode=mode, text_model=text_model, num_ctx=num_ctx)
@@ -104,6 +107,37 @@ def test_two_step_transcribes_then_structures_and_parses_date_in_code():
     assert seen[0]["messages"][0]["images"] and not seen[1]["messages"][0].get("images")
     assert text in seen[1]["messages"][0]["content"]  # step 2 sees the transcription
     assert result.model == "test-model"  # same model for both steps
+
+
+def test_token_usage_is_recorded_per_step():
+    ex = ollama(["TAMBO 20/10/2026", json.dumps(GOOD)], mode="two_step")
+    result = ex.extract(b"img", today=TODAY)
+    assert [(u.step, u.prompt_tokens, u.output_tokens, u.done_reason) for u in result.usage] == [
+        ("transcribe", 2100, 50, "stop"),
+        ("structure", 2100, 50, "stop"),
+    ]
+    assert "prompt 2100 tokens" in str(result.usage[0])
+
+
+def test_usage_is_logged_only_in_debug_mode(caplog):
+    caplog.set_level("INFO", logger="expense_tracker.worker.extractor")
+    ollama([json.dumps(GOOD)]).extract(b"img", today=TODAY)
+    assert "tokens:" not in caplog.text
+
+    debug = ollama([json.dumps(GOOD)])
+    debug.debug = True
+    debug.extract(b"img", today=TODAY)
+    assert "tokens: single (test-model): prompt 2100 tokens" in caplog.text
+
+
+def test_empty_transcription_error_explains_the_context_problem():
+    with pytest.raises(ExtractionError, match="OLLAMA_NUM_CTX"):
+        ollama(["   "], mode="two_step").extract(b"img", today=TODAY)
+
+
+def test_prepare_image_defaults_to_1024(jpeg_bytes):
+    with Image.open(io.BytesIO(prepare_image(jpeg_bytes))) as img:
+        assert max(img.size) == 1024
 
 
 def test_num_ctx_is_sent_to_ollama_for_every_call():

@@ -34,6 +34,7 @@ def build_consumer() -> QueueConsumer:
             text_model=s.ollama_text_model,
             mode=s.extraction_mode,
             num_ctx=s.ollama_num_ctx,
+            debug=s.debug_mode,
         ),
         store=ExpenseStore(engine),
         max_image_side=s.max_image_side,

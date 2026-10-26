@@ -44,6 +44,10 @@ def main() -> None:
         print(json.dumps(result.receipt.model_dump(mode="json"), indent=2, ensure_ascii=False))
         print("issues:", result.issues or "none")
         print(f"took {elapsed:.1f} s")
+        if s.debug_mode:
+            print(f"image: {len(image) // 1024} KB, longest side capped at {s.max_image_side} px, context {s.ollama_num_ctx}")
+            for usage in result.usage:
+                print("tokens:", usage)
         return
 
     engine = make_engine(s.database_url)

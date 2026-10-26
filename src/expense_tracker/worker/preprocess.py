@@ -12,11 +12,11 @@ def image_sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def prepare_image(data: bytes, max_side: int = 1600) -> bytes:
+def prepare_image(data: bytes, max_side: int = 1024) -> bytes:
     """Fix EXIF rotation, cap the size, lift contrast a little and return JPEG bytes.
 
-    Large photos slow the model down without making small print more legible
-    than ~1600 px already does.
+    Large photos mean many image tokens and a slower, heavier run. The default of
+    1024 px suits printed receipts; raise it if small print gets misread.
     """
     with Image.open(io.BytesIO(data)) as img:
         img = ImageOps.exif_transpose(img)

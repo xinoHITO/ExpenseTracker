@@ -53,7 +53,13 @@ class Settings(BaseSettings):
 
     # Receipts
     default_currency: str = "PEN"
-    max_image_side: int = 1600
+    # Longest side, in pixels, the photo is shrunk to before the model sees it. Fewer pixels
+    # means fewer image tokens and a faster, lighter run. Raise it (e.g. 1280, 1600) if
+    # small print gets misread.
+    max_image_side: int = Field(1024, ge=256)
+    # Print/log how many tokens each model call used (and why it stopped).
+    debug_mode: bool = False
+
     # Results below this confidence are saved but flagged for review.
     review_confidence_threshold: float = 0.6
 

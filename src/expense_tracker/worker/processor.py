@@ -43,7 +43,7 @@ class ReceiptProcessor:
         telegram: TelegramClient,
         extractor: OllamaExtractor,
         store: ExpenseStore,
-        max_image_side: int = 1600,
+        max_image_side: int = 1024,
     ):
         self.telegram = telegram
         self.extractor = extractor
