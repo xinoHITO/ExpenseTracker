@@ -68,18 +68,18 @@ def sanity_issues(r: ReceiptExtraction, today: dt.date | None = None) -> list[st
     issues: list[str] = []
 
     if r.total is None:
-        issues.append("no total found")
+        issues.append("no se encontró el total")
     elif r.total <= 0:
-        issues.append("total is not positive")
+        issues.append("el total no es positivo")
 
     if r.purchase_date is None:
-        issues.append("no date found")
+        issues.append("no se encontró la fecha")
     elif r.purchase_date > today + dt.timedelta(days=1):
-        issues.append("date is in the future")
+        issues.append("la fecha está en el futuro")
     elif r.purchase_date < today - dt.timedelta(days=365 * 2):
-        issues.append("date is more than two years old")
+        issues.append("la fecha tiene más de dos años")
 
     if not r.merchant:
-        issues.append("no merchant found")
+        issues.append("no se encontró el comercio")
 
     return issues

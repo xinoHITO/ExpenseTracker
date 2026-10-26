@@ -213,8 +213,8 @@ class OllamaExtractor:
 
         issues = sanity_issues(receipt, today=today)
         if out.date_text and purchase_date is None:
-            issues = [i for i in issues if i != "no date found"]
-            issues.append(f'could not read the date "{out.date_text}"')
+            issues = [i for i in issues if i != "no se encontró la fecha"]
+            issues.append(f'no se pudo leer la fecha "{out.date_text}"')
         if receipt.confidence < self.review_threshold:
-            issues.append(f"low model confidence ({receipt.confidence:.2f})")
+            issues.append(f"baja confianza del modelo ({receipt.confidence:.2f})")
         return ExtractionResult(receipt=receipt, issues=issues, model=used, usage=list(self._usage))

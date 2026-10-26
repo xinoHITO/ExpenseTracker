@@ -94,7 +94,7 @@ def test_text_message_gets_help_and_no_job(queue):
     sqs, url = queue
     update = {"update_id": 1, "message": {"message_id": 1, "from": {"id": 77}, "chat": {"id": 77}, "text": "/start"}}
     resp = handler.lambda_handler(make_event(update), None)
-    assert "receipt" in json.loads(resp["body"])["text"]
+    assert "recibo" in json.loads(resp["body"])["text"]
     assert received(sqs, url) == []
 
 

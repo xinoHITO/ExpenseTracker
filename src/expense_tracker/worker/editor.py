@@ -21,6 +21,7 @@ from decimal import Decimal, InvalidOperation
 from expense_tracker.messages import EditEvent
 
 from .dates import parse_receipt_date
+from . import labels
 from .db import Expense, ExpenseStore
 from .processor import edit_button, format_summary
 from .schema import Category, PaymentMethod
@@ -28,9 +29,9 @@ from .telegram import TelegramClient
 
 log = logging.getLogger(__name__)
 
-TEXT_FIELDS = {"merchant": "merchant name", "total": "total amount", "date": "date"}
+TEXT_FIELDS = {"merchant": "el nuevo comercio", "total": "el nuevo total", "date": "la nueva fecha"}
 CHOICES = {"category": [c.value for c in Category], "payment": [p.value for p in PaymentMethod]}
-LABELS = {"merchant": "Merchant", "total": "Total", "date": "Date", "category": "Category", "payment": "Payment"}
+LABELS = {"merchant": "Comercio", "total": "Total", "date": "Fecha", "category": "Categoría", "payment": "Pago"}
 
 
 class InvalidValue(ValueError):
@@ -41,7 +42,7 @@ def parse_total(text: str) -> Decimal:
     """'23.60', '23,60', 'S/ 1,234.50' and '1.234,50' all work."""
     cleaned = re.sub(r"[^\d.,]", "", text).strip(".,")
     if not cleaned:
-        raise InvalidValue("that doesn't look like an amount")
+        raise InvalidValue("eso no parece un monto")
     if "," in cleaned and "." in cleaned:
         decimal_sep = "," if cleaned.rfind(",") > cleaned.rfind(".") else "."
     else:
@@ -57,9 +58,9 @@ def parse_total(text: str) -> Decimal:
     try:
         value = Decimal(cleaned).quantize(Decimal("0.01"))
     except InvalidOperation:
-        raise InvalidValue("that doesn't look like an amount") from None
+        raise InvalidValue("eso no parece un monto") from None
     if value <= 0:
-        raise InvalidValue("the total must be more than zero")
+        raise InvalidValue("el total debe ser mayor que cero")
     return value
 
 
@@ -73,17 +74,21 @@ def field_menu(expense_id: int) -> dict:
         "inline_keyboard": [
             [btn("merchant"), btn("total"), btn("date")],
             [btn("category"), btn("payment")],
-            [{"text": "✖ Close", "callback_data": f"x:{expense_id}"}],
+            [{"text": "✖ Cerrar", "callback_data": f"x:{expense_id}"}],
         ]
     }
 
 
+def _label(field: str, value: str) -> str:
+    return labels.category(value) if field == "category" else labels.payment(value)
+
+
 def choice_menu(expense_id: int, field: str) -> dict:
     buttons = [
-        {"text": value, "callback_data": f"v:{expense_id}:{field}:{value}"} for value in CHOICES[field]
+        {"text": _label(field, value), "callback_data": f"v:{expense_id}:{field}:{value}"} for value in CHOICES[field]
     ]
     rows = _rows(buttons, 3)
-    rows.append([{"text": "← Back", "callback_data": f"e:{expense_id}"}])
+    rows.append([{"text": "← Volver", "callback_data": f"e:{expense_id}"}])
     return {"inline_keyboard": rows}
 
 
@@ -124,7 +129,7 @@ class ExpenseEditor:
         elif action == "f" and rest in TEXT_FIELDS:
             prompt = self.telegram.send_message(
                 chat,
-                f"Send the new {TEXT_FIELDS[rest]}.",
+                f"Envíame {TEXT_FIELDS[rest]}.",
                 reply_to=msg,
                 reply_markup={"force_reply": True, "input_field_placeholder": LABELS[rest]},
             )
@@ -143,7 +148,7 @@ class ExpenseEditor:
         pending = self.store.get_pending(event.chat_id, event.reply_to_message_id or 0)
         if pending is None:
             self.telegram.send_message(
-                event.chat_id, "Please send a photo of a receipt.", reply_to=event.message_id
+                event.chat_id, "Por favor, envíame una foto de un recibo.", reply_to=event.message_id
             )
             return
         text = (event.text or "").strip()
@@ -151,27 +156,27 @@ class ExpenseEditor:
             fields = self._parse(pending.field, text)
         except InvalidValue as exc:
             self.telegram.send_message(
-                event.chat_id, f"Sorry, {exc}. Reply to my message again with the new value.", reply_to=event.message_id
+                event.chat_id, f"Lo siento, {exc}. Responde de nuevo a mi mensaje con el valor.", reply_to=event.message_id
             )
             return
         self.store.clear_pending(event.chat_id, pending.prompt_message_id)
         self._apply(pending.expense_id, event.chat_id, pending.summary_message_id, **fields)
-        self.telegram.send_message(event.chat_id, "✅ Updated.", reply_to=event.message_id)
+        self.telegram.send_message(event.chat_id, "✅ Actualizado.", reply_to=event.message_id)
 
     @staticmethod
     def _parse(field: str, text: str) -> dict:
         if field == "merchant":
             if not text:
-                raise InvalidValue("the name is empty")
+                raise InvalidValue("el nombre está vacío")
             return {"merchant": text[:255]}
         if field == "total":
             return {"total": parse_total(text)}
         if field == "date":
             parsed = parse_receipt_date(text, dt.date.today())
             if parsed is None:
-                raise InvalidValue("I couldn't read that date (try 20/10/2026)")
+                raise InvalidValue("no pude leer esa fecha (prueba con 20/10/2026)")
             return {"purchase_date": parsed}
-        raise InvalidValue("unknown field")
+        raise InvalidValue("campo desconocido")
 
     def _apply(self, expense_id: int, chat_id: int, summary_message_id: int, **fields) -> None:
         expense = self.store.update_fields(expense_id, **fields)

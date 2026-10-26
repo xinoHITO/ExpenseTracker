@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from expense_tracker.messages import ReceiptJob
 
 from .db import Expense, ExpenseStore
+from . import labels
 from .extractor import OllamaExtractor
 from .preprocess import image_sha256, prepare_image
 from .telegram import TelegramClient, TelegramFileGone
@@ -22,21 +23,21 @@ class PermanentJobError(Exception):
 
 
 def format_summary(e: Expense) -> str:
-    total = f"{e.currency} {e.total:.2f}" if e.total is not None else "unknown total"
+    total = f"{e.currency} {e.total:.2f}" if e.total is not None else "total desconocido"
     lines = [
-        f"🏪 <b>{html.escape(e.merchant or 'Unknown merchant')}</b>",
+        f"🏪 <b>{html.escape(e.merchant or 'Comercio desconocido')}</b>",
         f"💰 {total}",
-        f"📅 {e.purchase_date.isoformat() if e.purchase_date else 'no date'}",
-        f"🏷 {e.category}",
-        f"👛 {e.payment_method}",
+        f"📅 {e.purchase_date.isoformat() if e.purchase_date else 'sin fecha'}",
+        f"🏷 {labels.category(e.category)}",
+        f"👛 {labels.payment(e.payment_method)}",
     ]
     if e.needs_review:
-        lines.append(f"\n⚠️ Please check: {html.escape(e.review_notes or '')}")
+        lines.append(f"\n⚠️ Por favor revisa: {html.escape(e.review_notes or '')}")
     return "\n".join(lines)
 
 
 def edit_button(expense_id: int) -> dict:
-    return {"inline_keyboard": [[{"text": "✏️ Edit", "callback_data": f"e:{expense_id}"}]]}
+    return {"inline_keyboard": [[{"text": "✏️ Editar", "callback_data": f"e:{expense_id}"}]]}
 
 
 class ReceiptProcessor:
@@ -62,13 +63,13 @@ class ReceiptProcessor:
         try:
             original = self.telegram.download_file(job.file_id)
         except TelegramFileGone as exc:
-            raise PermanentJobError(f"photo can no longer be downloaded: {exc}") from exc
+            raise PermanentJobError(f"la foto ya no se puede descargar: {exc}") from exc
 
         sha = image_sha256(original)
         try:
             image = prepare_image(original, self.max_image_side)
         except OSError as exc:  # PIL raises UnidentifiedImageError (an OSError)
-            raise PermanentJobError(f"not a readable image: {exc}") from exc
+            raise PermanentJobError(f"no es una imagen legible: {exc}") from exc
 
         result = self.extractor.extract(image, caption=job.caption)
 
@@ -90,7 +91,7 @@ class ReceiptProcessor:
         try:
             self.telegram.send_message(
                 job.chat_id,
-                f"❌ I couldn't process this receipt: {html.escape(reason)}",
+                f"❌ No pude procesar este recibo: {html.escape(reason)}",
                 reply_to=job.message_id,
             )
         except Exception:

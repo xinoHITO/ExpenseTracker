@@ -184,7 +184,7 @@ def test_unreadable_date_is_flagged_with_what_was_read():
     bad = dict(GOOD, date_text="ayer por la tarde")
     result = ollama([json.dumps(bad)]).extract(b"img", today=TODAY)
     assert result.receipt.purchase_date is None
-    assert result.issues[0] == 'could not read the date "ayer por la tarde"'
+    assert result.issues[0] == 'no se pudo leer la fecha "ayer por la tarde"'
     assert "no date found" not in result.issues
 
 
@@ -196,9 +196,9 @@ def test_empty_transcription_is_an_error():
 def test_sanity_flags_future_date_missing_total_and_low_confidence():
     bad = dict(GOOD, total=None, date_text="01/01/2027", confidence=0.2)
     result = ollama([json.dumps(bad)]).extract(b"img", today=TODAY)
-    assert "no total found" in result.issues
-    assert "date is in the future" in result.issues
-    assert any("low model confidence" in i for i in result.issues)
+    assert "no se encontró el total" in result.issues
+    assert "la fecha está en el futuro" in result.issues
+    assert any("baja confianza" in i for i in result.issues)
 
 
 @pytest.mark.parametrize("text,expected", [
@@ -336,7 +336,7 @@ def test_consumer_drops_permanent_failure_and_records_it(sqs_queue, job, jpeg_by
     proc = ReceiptProcessor(tg, ollama([]), store)
     QueueConsumer(sqs, url, proc, wait_seconds=1).poll_once()
     assert count(sqs, url) == 0
-    assert "couldn't process" in tg.sent[0][1]
+    assert "No pude procesar" in tg.sent[0][1]
     with store._sessions() as s:
         assert s.query(FailedJob).count() == 1
 
@@ -399,7 +399,7 @@ def test_pick_category_from_buttons_updates_the_message(saved):
     assert any(b["callback_data"] == f"v:{expense.id}:category:fuel" for r in tg.markup_edits[0][1]["inline_keyboard"] for b in r)
     editor.handle(ev(data=f"v:{expense.id}:category:fuel"))
     assert store.get(expense.id).category == "fuel"
-    assert "fuel" in tg.edited[0][1] and tg.edited[0][0] == 300
+    assert "combustible" in tg.edited[0][1] and tg.edited[0][0] == 300
 
 
 def test_typed_reply_changes_total_and_clears_review_flag(saved):
@@ -421,7 +421,7 @@ def test_bad_value_keeps_the_prompt_open(saved):
     editor.handle(ev(data=f"f:{expense.id}:date"))
     prompt_id = 500 + len(tg.sent)
     editor.handle(ev("reply", message_id=311, text="soon", reply_to_message_id=prompt_id))
-    assert "couldn't read" in tg.sent[-1][1]
+    assert "no pude leer" in tg.sent[-1][1]
     assert store.get_pending(42, prompt_id) is not None
     editor.handle(ev("reply", message_id=312, text="05/10/2026", reply_to_message_id=prompt_id))
     assert store.get(expense.id).purchase_date == dt.date(2026, 10, 5)

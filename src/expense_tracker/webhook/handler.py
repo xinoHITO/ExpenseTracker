@@ -28,8 +28,8 @@ log.setLevel(logging.INFO)
 
 IMAGE_MIME_PREFIX = "image/"
 HELP_TEXT = (
-    "Send me a photo of a receipt and I'll record the expense.\n"
-    "Tip: you can add a caption such as a category (\"food\") and I'll use it."
+    "Envíame una foto de un recibo y registraré el gasto.\n"
+    "Consejo: puedes añadir un texto a la foto, por ejemplo una categoría (\"comida\"), y lo tendré en cuenta."
 )
 
 _sqs = None
@@ -180,9 +180,9 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         if chat_id is not None and (text.startswith("/start") or text.startswith("/help")):
             return _reply(chat_id, HELP_TEXT)
         if chat_id is not None:
-            return _reply(chat_id, "Please send a photo of a receipt.", message.get("message_id"))
+            return _reply(chat_id, "Por favor, envíame una foto de un recibo.", message.get("message_id"))
         return _response(200)
 
     if not _enqueue(job.to_json(), job.update_id):
         return _response(500)
-    return _reply(job.chat_id, "🧾 Received, processing…", job.message_id)
+    return _reply(job.chat_id, "🧾 Recibido, procesando…", job.message_id)

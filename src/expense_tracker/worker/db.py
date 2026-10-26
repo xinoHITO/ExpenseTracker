@@ -122,7 +122,7 @@ class ExpenseStore:
         issues = list(result.issues)
         duplicate = self.find_duplicate_image(sha256)
         if duplicate is not None:
-            issues.append(f"same image as expense #{duplicate.id}")
+            issues.append(f"misma imagen que el gasto #{duplicate.id}")
 
         expense = Expense(
             update_id=job.update_id,
