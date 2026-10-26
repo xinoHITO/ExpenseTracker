@@ -29,7 +29,7 @@ log.setLevel(logging.INFO)
 IMAGE_MIME_PREFIX = "image/"
 HELP_TEXT = (
     "Envíame una foto de un recibo y registraré el gasto.\n"
-    "Consejo: puedes añadir un texto a la foto, por ejemplo una categoría (\"comida\"), y lo tendré en cuenta."
+    "Consejo: puedes añadir un texto a la foto, por ejemplo una categoría (\"comida\") o el metodo de pago (yape,plin,tarjeta), y lo tendré en cuenta."
 )
 
 _sqs = None

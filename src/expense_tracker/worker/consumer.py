@@ -74,7 +74,7 @@ class QueueConsumer:
             if attempts >= self.max_receive_count:
                 # SQS moves it to the dead-letter queue after this receive; tell the user now.
                 self.processor.store.record_failure(job, repr(exc), attempts)
-                self.processor.notify_failure(job, "el procesamiento falló varias veces y se movió a la cola de errores (dead-letter queue)")
+                self.processor.notify_failure(job, "el procesamiento falló varias veces y se movió a la cola de errores")
             # Leave the message: it reappears after the visibility timeout.
             return
 

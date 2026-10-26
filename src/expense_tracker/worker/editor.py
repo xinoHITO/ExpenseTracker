@@ -29,9 +29,9 @@ from .telegram import TelegramClient
 
 log = logging.getLogger(__name__)
 
-TEXT_FIELDS = {"merchant": "el nuevo comercio", "total": "el nuevo total", "date": "la nueva fecha"}
+TEXT_FIELDS = {"merchant": "el nuevo negocio", "total": "el nuevo total", "date": "la nueva fecha"}
 CHOICES = {"category": [c.value for c in Category], "payment": [p.value for p in PaymentMethod]}
-LABELS = {"merchant": "Comercio", "total": "Total", "date": "Fecha", "category": "Categoría", "payment": "Pago"}
+LABELS = {"merchant": "Negocio", "total": "Total", "date": "Fecha", "category": "Categoría", "payment": "Pago"}
 
 
 class InvalidValue(ValueError):
@@ -42,7 +42,7 @@ def parse_total(text: str) -> Decimal:
     """'23.60', '23,60', 'S/ 1,234.50' and '1.234,50' all work."""
     cleaned = re.sub(r"[^\d.,]", "", text).strip(".,")
     if not cleaned:
-        raise InvalidValue("eso no parece un monto")
+        raise InvalidValue("eso no parece un monto válido")
     if "," in cleaned and "." in cleaned:
         decimal_sep = "," if cleaned.rfind(",") > cleaned.rfind(".") else "."
     else:
@@ -58,7 +58,7 @@ def parse_total(text: str) -> Decimal:
     try:
         value = Decimal(cleaned).quantize(Decimal("0.01"))
     except InvalidOperation:
-        raise InvalidValue("eso no parece un monto") from None
+        raise InvalidValue("eso no parece un monto válido") from None
     if value <= 0:
         raise InvalidValue("el total debe ser mayor que cero")
     return value
@@ -156,7 +156,7 @@ class ExpenseEditor:
             fields = self._parse(pending.field, text)
         except InvalidValue as exc:
             self.telegram.send_message(
-                event.chat_id, f"Lo siento, {exc}. Responde de nuevo a mi mensaje con el valor.", reply_to=event.message_id
+                event.chat_id, f"Disculpa, {exc}. Responde de nuevo a mi mensaje con el nuevo valor.", reply_to=event.message_id
             )
             return
         self.store.clear_pending(event.chat_id, pending.prompt_message_id)
