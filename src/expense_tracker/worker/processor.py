@@ -30,7 +30,6 @@ def format_summary(e: Expense) -> str:
         f"🏷 {e.category}",
         f"👛 {e.payment_method}",
     ]
-    lines.append(f"#{e.id}")
     if e.needs_review:
         lines.append(f"\n⚠️ Please check: {html.escape(e.review_notes or '')}")
     return "\n".join(lines)
