@@ -24,10 +24,11 @@ class PermanentJobError(Exception):
 def format_summary(e: Expense) -> str:
     total = f"{e.currency} {e.total:.2f}" if e.total is not None else "unknown total"
     lines = [
-        f"✅ <b>{html.escape(e.merchant or 'Unknown merchant')}</b>",
+        f"🏪 <b>{html.escape(e.merchant or 'Unknown merchant')}</b>",
         f"💰 {total}",
         f"📅 {e.purchase_date.isoformat() if e.purchase_date else 'no date'}",
         f"🏷 {e.category}",
+        f"👛 {e.payment_method}",
     ]
     if e.items:
         lines.append(f"🧾 {len(e.items)} item(s)")
