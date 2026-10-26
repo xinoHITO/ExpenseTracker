@@ -33,6 +33,7 @@ def build_consumer() -> QueueConsumer:
             review_threshold=s.review_confidence_threshold,
             text_model=s.ollama_text_model,
             mode=s.extraction_mode,
+            num_ctx=s.ollama_num_ctx,
         ),
         store=ExpenseStore(engine),
         max_image_side=s.max_image_side,

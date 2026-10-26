@@ -34,7 +34,7 @@ GOOD = {
 }
 
 
-def ollama(responses: list[str], mode: str = "single", text_model: str = "", requests: list | None = None) -> OllamaExtractor:
+def ollama(responses: list[str], mode: str = "single", text_model: str = "", requests: list | None = None, num_ctx: int | None = None) -> OllamaExtractor:
     """Fake Ollama. In single mode every call needs an image and a JSON schema; in
     two_step mode the first response is the transcription (image, no schema)."""
     calls = iter(responses)
@@ -51,7 +51,7 @@ def ollama(responses: list[str], mode: str = "single", text_model: str = "", req
         return httpx.Response(200, json={"message": {"content": next(calls)}})
 
     client = httpx.Client(base_url="http://ollama", transport=httpx.MockTransport(handle))
-    return OllamaExtractor("http://ollama", "test-model", client=client, mode=mode, text_model=text_model)
+    return OllamaExtractor("http://ollama", "test-model", client=client, mode=mode, text_model=text_model, num_ctx=num_ctx)
 
 
 class FakeTelegram:
@@ -104,6 +104,19 @@ def test_two_step_transcribes_then_structures_and_parses_date_in_code():
     assert seen[0]["messages"][0]["images"] and not seen[1]["messages"][0].get("images")
     assert text in seen[1]["messages"][0]["content"]  # step 2 sees the transcription
     assert result.model == "test-model"  # same model for both steps
+
+
+def test_num_ctx_is_sent_to_ollama_for_every_call():
+    seen: list = []
+    ex = ollama(["TAMBO 20/10/2026", json.dumps(GOOD)], mode="two_step", requests=seen, num_ctx=4096)
+    ex.extract(b"img", today=TODAY)
+    assert [r["options"]["num_ctx"] for r in seen] == [4096, 4096]
+
+
+def test_num_ctx_is_omitted_when_not_set():
+    seen: list = []
+    ollama([json.dumps(GOOD)], requests=seen).extract(b"img", today=TODAY)
+    assert "num_ctx" not in seen[0]["options"]
 
 
 def test_two_step_can_use_a_separate_text_model():

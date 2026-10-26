@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     # Ollama keeps the model in memory this long after the last request, then
     # unloads it to free the GPU.
     ollama_keep_alive: str = "10m"
+    # Context window passed to Ollama per request. Ollama's own default can be 32768,
+    # which reserves several GB of memory the model never uses for a receipt (about
+    # 2-4K tokens). Raise it only if long receipts get cut off.
+    ollama_num_ctx: int = Field(4096, ge=1024)
     ollama_timeout_seconds: float = 240.0
 
     # Receipts

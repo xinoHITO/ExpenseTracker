@@ -82,6 +82,7 @@ class OllamaExtractor:
         client: httpx.Client | None = None,
         text_model: str = "",
         mode: str = "two_step",
+        num_ctx: int | None = None,
     ):
         if mode not in {"two_step", "single"}:
             raise ValueError(f"mode must be 'two_step' or 'single', got {mode!r}")
@@ -90,6 +91,7 @@ class OllamaExtractor:
         self.text_model = text_model or model
         self.mode = mode
         self.keep_alive = keep_alive
+        self.num_ctx = num_ctx
         self.default_currency = default_currency
         self.review_threshold = review_threshold
         self._http = client or httpx.Client(base_url=base_url, timeout=timeout)
@@ -115,6 +117,8 @@ class OllamaExtractor:
             "keep_alive": self.keep_alive,
             "options": {"temperature": 0},
         }
+        if self.num_ctx:
+            body["options"]["num_ctx"] = self.num_ctx
         if schema:
             body["format"] = schema  # structured output: decoding is constrained to this schema
         resp = self._http.post("/api/chat", json=body)

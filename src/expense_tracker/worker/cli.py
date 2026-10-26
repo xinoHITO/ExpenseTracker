@@ -33,7 +33,7 @@ def main() -> None:
         extractor = OllamaExtractor(
             s.ollama_url, s.ollama_model, s.ollama_keep_alive, s.ollama_timeout_seconds,
             s.default_currency, s.review_confidence_threshold,
-            text_model=s.ollama_text_model, mode=s.extraction_mode,
+            text_model=s.ollama_text_model, mode=s.extraction_mode, num_ctx=s.ollama_num_ctx,
         )
         image = prepare_image(args.image.read_bytes(), s.max_image_side)
         result = extractor.extract(image, args.caption)
