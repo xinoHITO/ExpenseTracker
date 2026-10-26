@@ -21,7 +21,7 @@ from sqlalchemy import (
     select,
 )
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from expense_tracker.messages import ReceiptJob
 
@@ -68,24 +68,6 @@ class Expense(Base):
     model: Mapped[str] = mapped_column(String(128))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
-    items: Mapped[list["ExpenseItem"]] = relationship(
-        back_populates="expense", cascade="all, delete-orphan", order_by="ExpenseItem.position"
-    )
-
-
-class ExpenseItem(Base):
-    __tablename__ = "expense_items"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    expense_id: Mapped[int] = mapped_column(ForeignKey("expenses.id", ondelete="CASCADE"), index=True)
-    position: Mapped[int] = mapped_column(Integer)
-    description: Mapped[str] = mapped_column(Text)
-    quantity: Mapped[float | None] = mapped_column(Float)
-    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
-    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
-
-    expense: Mapped[Expense] = relationship(back_populates="items")
-
 
 class FailedJob(Base):
     """Jobs given up on, kept so nothing disappears silently."""
@@ -122,7 +104,7 @@ class ExpenseStore:
             return s.scalar(select(Expense).where(Expense.image_sha256 == sha256).order_by(Expense.id))
 
     def save(self, job: ReceiptJob, sha256: str, result: ExtractionResult) -> Expense:
-        """Store the expense and its items in one transaction."""
+        """Store the expense."""
         r = result.receipt
         issues = list(result.issues)
         duplicate = self.find_duplicate_image(sha256)
@@ -149,16 +131,6 @@ class ExpenseStore:
             review_notes="; ".join(issues) or None,
             duplicate_of_id=duplicate.id if duplicate else None,
             model=result.model,
-            items=[
-                ExpenseItem(
-                    position=i,
-                    description=item.description,
-                    quantity=item.quantity,
-                    unit_price=_money(item.unit_price),
-                    amount=_money(item.amount),
-                )
-                for i, item in enumerate(r.line_items)
-            ],
         )
         with self._sessions.begin() as s:
             s.add(expense)

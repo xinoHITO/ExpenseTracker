@@ -32,7 +32,6 @@ RULES = """Rules:
 - "tax" is the total tax line (IGV, VAT, IVA) if printed.
 - "payment_method" is one of: {payment_methods}.
 - "category" must be one of: {categories}.
-{items_rule}
 - "confidence" is how sure you are, from 0 to 1, that merchant, date and total are correct.
 {hint}"""
 
@@ -102,7 +101,6 @@ class OllamaExtractor:
         mode: str = "two_step",
         num_ctx: int | None = None,
         debug: bool = False,
-        extract_line_items: bool = False,
     ):
         if mode not in {"two_step", "single"}:
             raise ValueError(f"mode must be 'two_step' or 'single', got {mode!r}")
@@ -113,7 +111,6 @@ class OllamaExtractor:
         self.keep_alive = keep_alive
         self.num_ctx = num_ctx
         self.debug = debug
-        self.extract_line_items = extract_line_items
         self._usage: list[CallUsage] = []
         self.default_currency = default_currency
         self.review_threshold = review_threshold
@@ -125,7 +122,6 @@ class OllamaExtractor:
             default_currency=self.default_currency,
             categories=", ".join(c.value for c in Category),
             payment_methods=", ".join(p.value for p in PaymentMethod),
-            items_rule='- "line_items" lists each purchased item with its line amount.' if self.extract_line_items else "",
             hint=hint,
             **extra,
         )
@@ -158,19 +154,11 @@ class OllamaExtractor:
             log.warning("%s call stopped because it ran out of room; consider a larger OLLAMA_NUM_CTX or smaller MAX_IMAGE_SIDE", step)
         return data["message"]["content"]
 
-    def _output_schema(self) -> dict:
-        """JSON schema the model must follow; without line items the field is not even offered."""
-        schema = ModelOutput.model_json_schema()
-        if not self.extract_line_items:
-            schema["properties"].pop("line_items", None)
-            schema.get("$defs", {}).pop("LineItem", None)
-        return schema
-
     def _structured(self, model: str, prompt: str, step: str, images: list[str] | None = None) -> ModelOutput:
         """One retry on invalid output; constrained decoding makes this rare."""
         last_error: Exception | None = None
         for attempt in range(2):
-            content = self._chat(model, prompt, step, images, self._output_schema())
+            content = self._chat(model, prompt, step, images, ModelOutput.model_json_schema())
             try:
                 return ModelOutput.model_validate(json.loads(content))
             except (json.JSONDecodeError, ValidationError) as exc:
@@ -218,7 +206,6 @@ class OllamaExtractor:
             tax=out.tax,
             category=out.category,
             payment_method=out.payment_method.value if out.payment_method else None,
-            line_items=out.line_items if self.extract_line_items else [],
             raw_text=raw_text,
             confidence=out.confidence,
         )

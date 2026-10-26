@@ -57,10 +57,6 @@ class Settings(BaseSettings):
     # means fewer image tokens and a faster, lighter run. Raise it (e.g. 1280, 1600) if
     # small print gets misread.
     max_image_side: int = Field(1024, ge=256)
-    # Ask the model for each purchased item too. Off by default: the total is what
-    # matters, and skipping items makes the answer shorter and the run faster.
-    extract_line_items: bool = False
-
     # Print/log how many tokens each model call used (and why it stopped).
     debug_mode: bool = False
 

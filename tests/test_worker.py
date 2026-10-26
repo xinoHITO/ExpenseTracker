@@ -15,7 +15,6 @@ from expense_tracker.worker.db import ExpenseStore, FailedJob, init_db, make_eng
 from expense_tracker.worker.extractor import ExtractionError, OllamaExtractor
 from expense_tracker.worker.preprocess import prepare_image
 from expense_tracker.worker.processor import ReceiptProcessor
-from expense_tracker.worker.schema import ReceiptExtraction, sanity_issues
 from expense_tracker.worker.telegram import TelegramClient, TelegramFileGone
 
 TODAY = dt.date(2026, 10, 23)
@@ -28,13 +27,12 @@ GOOD = {
     "tax": 3.6,
     "category": "groceries",
     "payment_method": "card",
-    "line_items": [{"description": "Agua", "amount": 3.6}, {"description": "Pan", "amount": 20.0}],
     "raw_text": "TAMBO ...",
     "confidence": 0.9,
 }
 
 
-def ollama(responses: list[str], mode: str = "single", text_model: str = "", requests: list | None = None, num_ctx: int | None = None, items: bool | None = True) -> OllamaExtractor:
+def ollama(responses: list[str], mode: str = "single", text_model: str = "", requests: list | None = None, num_ctx: int | None = None) -> OllamaExtractor:
     """Fake Ollama. In single mode every call needs an image and a JSON schema; in
     two_step mode the first response is the transcription (image, no schema)."""
     calls = iter(responses)
@@ -54,8 +52,7 @@ def ollama(responses: list[str], mode: str = "single", text_model: str = "", req
         )
 
     client = httpx.Client(base_url="http://ollama", transport=httpx.MockTransport(handle))
-    extra = {} if items is None else {"extract_line_items": items}  # None = the class default
-    return OllamaExtractor("http://ollama", "test-model", client=client, mode=mode, text_model=text_model, num_ctx=num_ctx, **extra)
+    return OllamaExtractor("http://ollama", "test-model", client=client, mode=mode, text_model=text_model, num_ctx=num_ctx)
 
 
 class FakeTelegram:
@@ -141,21 +138,11 @@ def test_prepare_image_defaults_to_1024(jpeg_bytes):
         assert max(img.size) == 1024
 
 
-def test_line_items_are_not_requested_by_default():
+def test_only_receipt_level_fields_are_requested():
     seen: list = []
-    result = ollama([json.dumps(GOOD)], requests=seen, items=None).extract(b"img", today=TODAY)
+    ollama([json.dumps(GOOD)], requests=seen).extract(b"img", today=TODAY)
     assert "line_items" not in seen[0]["format"]["properties"]
-    assert "line_items" not in seen[0]["messages"][0]["content"]
-    assert result.receipt.line_items == []
-    assert result.receipt.total == 23.6 and result.issues == []  # no "items don't add up" check without items
-
-
-def test_line_items_can_be_turned_on():
-    seen: list = []
-    result = ollama([json.dumps(GOOD)], requests=seen, items=True).extract(b"img", today=TODAY)
-    assert "line_items" in seen[0]["format"]["properties"]
-    assert '"line_items" lists each purchased item' in seen[0]["messages"][0]["content"]
-    assert [i.description for i in result.receipt.line_items] == ["Agua", "Pan"]
+    assert "items" not in seen[0]["messages"][0]["content"].lower()
 
 
 def test_num_ctx_is_sent_to_ollama_for_every_call():
@@ -198,10 +185,10 @@ def test_empty_transcription_is_an_error():
         ollama(["   "], mode="two_step").extract(b"img", today=TODAY)
 
 
-def test_sanity_flags_mismatch_future_date_and_low_confidence():
-    bad = dict(GOOD, total=100.0, date_text="01/01/2027", confidence=0.2)
+def test_sanity_flags_future_date_missing_total_and_low_confidence():
+    bad = dict(GOOD, total=None, date_text="01/01/2027", confidence=0.2)
     result = ollama([json.dumps(bad)]).extract(b"img", today=TODAY)
-    assert any("sum to" in i for i in result.issues)
+    assert "no total found" in result.issues
     assert "date is in the future" in result.issues
     assert any("low model confidence" in i for i in result.issues)
 
@@ -229,11 +216,6 @@ def test_parse_receipt_date(text, expected):
 def test_day_first_in_the_future_falls_back_to_month_first():
     assert parse_receipt_date("11/10/2026", dt.date(2026, 10, 12)) == dt.date(2026, 10, 11)
     assert parse_receipt_date("12/10/2026", dt.date(2026, 10, 11)) == dt.date(2026, 10, 12)  # both ok: day-first (tomorrow)
-
-
-def test_items_excluding_tax_still_match():
-    r = ReceiptExtraction.model_validate(dict(GOOD, purchase_date="2026-10-20", total=23.6, tax=3.6, line_items=[{"description": "x", "amount": 20}]))
-    assert sanity_issues(r, today=TODAY) == []
 
 
 def test_prepare_image_resizes_and_outputs_jpeg(jpeg_bytes):
@@ -267,7 +249,6 @@ def test_process_stores_expense_and_replies(job, jpeg_bytes, store):
     expense = proc.process(job)
 
     assert expense.total == Decimal("23.60") and expense.currency == "PEN"
-    assert [i.description for i in expense.items] == ["Agua", "Pan"]
     assert not expense.needs_review
     [(chat, text)] = tg.sent
     assert chat == 42 and "Tambo" in text and "PEN 23.60" in text

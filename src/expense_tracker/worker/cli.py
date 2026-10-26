@@ -38,7 +38,6 @@ def main() -> None:
             s.ollama_url, s.ollama_model, s.ollama_keep_alive, s.ollama_timeout_seconds,
             s.default_currency, s.review_confidence_threshold,
             text_model=s.ollama_text_model, mode=s.extraction_mode, num_ctx=s.ollama_num_ctx,
-            extract_line_items=s.extract_line_items,
         )
 
         width = 0

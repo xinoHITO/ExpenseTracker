@@ -94,7 +94,7 @@ Also turn on MFA for the root user and, optionally, Cost Anomaly Detection.
 
 - Send a receipt photo (or an image file). Add a caption like "taxi" to hint the category.
 - The bot answers "Received, processing…" straight away, then the parsed result
-  once the worker has run. Anything doubtful (no date, items that don't add up,
+  once the worker has run. Anything doubtful (no date, no total,
   low confidence, a photo you already sent) is saved and flagged with ⚠️.
 - If the worker PC is off, receipts wait in SQS for up to 14 days.
 - `expense-db recent` lists the latest expenses; `expense-db month 2026-10` totals by category.

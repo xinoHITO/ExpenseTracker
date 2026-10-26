@@ -33,13 +33,6 @@ class PaymentMethod(str, Enum):
     other = "other"
 
 
-class LineItem(BaseModel):
-    description: str
-    quantity: float | None = None
-    unit_price: float | None = None
-    amount: float
-
-
 class ReceiptExtraction(BaseModel):
     """The structured output requested from the vision model."""
 
@@ -50,7 +43,6 @@ class ReceiptExtraction(BaseModel):
     tax: float | None = Field(None, description="Total tax (IGV/VAT) if shown")
     category: Category = Category.other
     payment_method: str | None = Field(None, description="cash, card, yape, plin, transfer...")
-    line_items: list[LineItem] = Field(default_factory=list)
     raw_text: str | None = Field(None, description="All legible text, top to bottom")
     confidence: float = Field(0.5, ge=0, le=1, description="Self-assessed confidence 0-1")
 
@@ -66,7 +58,6 @@ class ModelOutput(BaseModel):
     tax: float | None = Field(None, description="Total tax (IGV/VAT) if shown")
     category: Category = Category.other
     payment_method: PaymentMethod | None = None
-    line_items: list[LineItem] = Field(default_factory=list)
     raw_text: str | None = None
     confidence: float = Field(0.5, ge=0, le=1, description="Confidence 0-1 that merchant, date and total are right")
 
@@ -90,13 +81,5 @@ def sanity_issues(r: ReceiptExtraction, today: dt.date | None = None) -> list[st
 
     if not r.merchant:
         issues.append("no merchant found")
-
-    if r.total and r.line_items:
-        items_sum = sum(i.amount for i in r.line_items)
-        # Allow small rounding gaps, and receipts whose items exclude tax.
-        tolerance = max(0.05, 0.02 * r.total)
-        candidates = [items_sum, items_sum + (r.tax or 0)]
-        if all(abs(c - r.total) > tolerance for c in candidates):
-            issues.append(f"line items sum to {items_sum:.2f}, total is {r.total:.2f}")
 
     return issues
