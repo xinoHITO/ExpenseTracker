@@ -30,9 +30,9 @@ from .telegram import TelegramClient
 
 log = logging.getLogger(__name__)
 
-TEXT_FIELDS = {"merchant": "el nuevo negocio", "total": "el nuevo total", "date": "la nueva fecha"}
+TEXT_FIELDS = {"merchant": "el nuevo vendedor", "total": "el nuevo total", "date": "la nueva fecha"}
 CHOICES = {"category": [c.value for c in Category], "payment": [p.value for p in PaymentMethod]}
-LABELS = {"merchant": "Negocio", "total": "Total", "date": "Fecha", "category": "Categoría", "payment": "Pago"}
+LABELS = {"merchant": "Vendedor", "total": "Total", "date": "Fecha", "category": "Categoría", "payment": "Método de pago"}
 
 
 class InvalidValue(ValueError):

@@ -9,28 +9,23 @@ from pydantic import BaseModel, Field
 
 
 class Category(str, Enum):
-    groceries = "groceries"
-    restaurant = "restaurant"
-    transport = "transport"
-    fuel = "fuel"
-    health = "health"
-    utilities = "utilities"
-    entertainment = "entertainment"
-    shopping = "shopping"
-    home = "home"
-    education = "education"
-    travel = "travel"
+    snacks = "snacks"
+    food = "comida"
+    health  = "salud"
+    entertainment = "entretenimiento"
+    groceries = "viveres"    
+    transport = "transporte"    
     services = "services"
-    other = "other"
+    other = "otros"
 
 
 class PaymentMethod(str, Enum):
     yape = "yape"
     plin = "plin"
-    cash = "cash"
-    card = "card"
-    transfer = "transfer"
-    other = "other"
+    cash = "efectivo"    
+    transfer = "transferencia"
+    card = "tarjeta"
+    other = "otros"
 
 
 class ReceiptExtraction(BaseModel):
