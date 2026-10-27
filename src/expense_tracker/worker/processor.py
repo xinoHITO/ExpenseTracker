@@ -10,7 +10,6 @@ from sqlalchemy.exc import IntegrityError
 from expense_tracker.messages import ReceiptJob
 
 from .db import Expense, ExpenseStore
-from . import labels
 from .extractor import OllamaExtractor
 from .preprocess import image_sha256, prepare_image
 from .telegram import TelegramClient, TelegramFileGone
@@ -28,8 +27,8 @@ def format_summary(e: Expense) -> str:
         f"🏪 <b>{html.escape(e.merchant or 'Negocio desconocido')}</b>",
         f"💰 {total}",
         f"📅 {e.purchase_date.isoformat() if e.purchase_date else 'sin fecha'}",
-        f"{labels.category(e.category)}",
-        f"{labels.payment(e.payment_method)}",
+        f"{e.category}",
+        f"{e.payment_method or 'sin dato'}",
     ]
     if e.needs_review:
         lines.append(f"\n⚠️ Por favor revisa: {html.escape(e.review_notes or '')}")

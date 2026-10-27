@@ -22,7 +22,6 @@ from decimal import Decimal, InvalidOperation
 from expense_tracker.messages import EditEvent
 
 from .dates import parse_receipt_date
-from . import labels
 from .db import Expense, ExpenseStore
 from .processor import edit_button, format_summary
 from .schema import Category, PaymentMethod
@@ -80,13 +79,9 @@ def field_menu(expense_id: int) -> dict:
     }
 
 
-def _label(field: str, value: str) -> str:
-    return labels.category(value) if field == "category" else labels.payment(value)
-
-
 def choice_menu(expense_id: int, field: str) -> dict:
     buttons = [
-        {"text": _label(field, value), "callback_data": f"v:{expense_id}:{field}:{value}"} for value in CHOICES[field]
+        {"text": value, "callback_data": f"v:{expense_id}:{field}:{value}"} for value in CHOICES[field]
     ]
     rows = _rows(buttons, 3)
     rows.append([{"text": "← Volver", "callback_data": f"e:{expense_id}"}])

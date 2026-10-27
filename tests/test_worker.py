@@ -25,8 +25,8 @@ GOOD = {
     "total": 23.6,
     "currency": None,
     "tax": 3.6,
-    "category": "groceries",
-    "payment_method": "card",
+    "category": "🥬Viveres",
+    "payment_method": "💳Tarjeta",
     "raw_text": "TAMBO ...",
     "confidence": 0.9,
 }
@@ -283,7 +283,7 @@ def test_same_image_in_new_message_is_flagged(job, jpeg_bytes, store):
 def test_month_summary(job, jpeg_bytes, store):
     proc = ReceiptProcessor(FakeTelegram(jpeg_bytes), ollama([json.dumps(GOOD)]), store)
     proc.process(job)
-    assert store.month_summary(2026, 10) == [("groceries", "PEN", Decimal("23.60"), 1)]
+    assert store.month_summary(2026, 10) == [("🥬Viveres", "PEN", Decimal("23.60"), 1)]
     assert store.month_summary(2026, 11) == []
 
 
@@ -396,10 +396,10 @@ def test_edit_button_opens_field_menu_and_close_restores(saved):
 def test_pick_category_from_buttons_updates_the_message(saved):
     tg, store, expense, editor = saved
     editor.handle(ev(data=f"f:{expense.id}:category"))
-    assert any(b["callback_data"] == f"v:{expense.id}:category:fuel" for r in tg.markup_edits[0][1]["inline_keyboard"] for b in r)
-    editor.handle(ev(data=f"v:{expense.id}:category:fuel"))
-    assert store.get(expense.id).category == "fuel"
-    assert "combustible" in tg.edited[0][1] and tg.edited[0][0] == 300
+    assert any(b["callback_data"] == f"v:{expense.id}:category:🚌Transporte" for r in tg.markup_edits[0][1]["inline_keyboard"] for b in r)
+    editor.handle(ev(data=f"v:{expense.id}:category:🚌Transporte"))
+    assert store.get(expense.id).category == "🚌Transporte"
+    assert "🚌Transporte" in tg.edited[0][1] and tg.edited[0][0] == 300
 
 
 def test_typed_reply_changes_total_and_clears_review_flag(saved):
@@ -428,18 +428,18 @@ def test_bad_value_keeps_the_prompt_open(saved):
 
 def test_other_chats_cannot_edit_an_expense(saved):
     tg, store, expense, editor = saved
-    editor.handle(ev(chat_id=99, data=f"v:{expense.id}:category:fuel"))
-    assert store.get(expense.id).category == "groceries"
+    editor.handle(ev(chat_id=99, data=f"v:{expense.id}:category:🚌Transporte"))
+    assert store.get(expense.id).category == "🥬Viveres"
 
 
 def test_consumer_routes_edit_events_and_deletes_them(sqs_queue, saved):
     sqs, url = sqs_queue
     tg, store, expense, editor = saved
-    sqs.send_message(QueueUrl=url, MessageBody=ev(data=f"v:{expense.id}:payment:cash").to_json())
+    sqs.send_message(QueueUrl=url, MessageBody=ev(data=f"v:{expense.id}:payment:💵Efectivo").to_json())
     proc = ReceiptProcessor(tg, ollama([]), store)
     QueueConsumer(sqs, url, proc, editor=editor, wait_seconds=1).poll_once()
     assert count(sqs, url) == 0
-    assert store.get(expense.id).payment_method == "cash"
+    assert store.get(expense.id).payment_method == "💵Efectivo"
 
 
 def test_every_button_path_puts_a_keyboard_back(saved):
