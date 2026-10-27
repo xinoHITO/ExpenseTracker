@@ -133,6 +133,7 @@ def extract_edit(update: dict[str, Any]) -> EditEvent | None:
             kind="reply",
             message_id=message["message_id"],
             text=text,
+            reply_to_message_id=(message.get("reply_to_message") or {}).get("message_id"),
         )
     return None
 

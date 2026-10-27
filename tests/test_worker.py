@@ -406,9 +406,10 @@ def test_typed_reply_changes_total_and_clears_review_flag(saved):
     tg, store, expense, editor = saved
     assert store.get(expense.id).needs_review  # merchant was missing
     editor.handle(ev(data=f"f:{expense.id}:total", message_id=300))
-    assert tg.markups[-1] is None  # no force_reply: that makes Telegram pop up a reply bar later
+    assert tg.markups[-1]["force_reply"] is True  # the answer shows as a reply to the prompt
+    prompt_id = 500 + len(tg.sent)
 
-    editor.handle(ev("reply", message_id=310, text="S/ 99,90"))
+    editor.handle(ev("reply", message_id=310, text="S/ 99,90", reply_to_message_id=prompt_id))
     updated = store.get(expense.id)
     assert updated.total == Decimal("99.90") and not updated.needs_review
     assert "PEN 99.90" in tg.edited[-1][1] and tg.edited[-1][0] == 300
@@ -481,3 +482,13 @@ def test_a_new_prompt_replaces_the_old_one(saved):
     assert store.get_pending(42).field == "merchant"
     editor.handle(ev("reply", message_id=323, text="Tambo Centro"))
     assert store.get(expense.id).merchant == "Tambo Centro"
+
+
+def test_reply_to_an_older_prompt_is_refused(saved):
+    tg, store, expense, editor = saved
+    editor.handle(ev(data=f"f:{expense.id}:total"))
+    old_prompt = 500 + len(tg.sent)
+    editor.handle(ev(data=f"f:{expense.id}:merchant"))  # replaces the open prompt
+    editor.handle(ev("reply", message_id=330, text="55", reply_to_message_id=old_prompt))
+    assert "ya no está activa" in tg.sent[-1][1]
+    assert store.get(expense.id).total == Decimal("23.60")

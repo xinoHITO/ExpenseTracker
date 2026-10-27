@@ -159,12 +159,13 @@ def test_plain_text_is_enqueued_for_the_worker_to_decide(queue):
             "from": {"id": 42},
             "chat": {"id": 42},
             "text": "Tambo",
+            "reply_to_message": {"message_id": 30},
         },
     }
     handler.lambda_handler(make_event(update), None)
     [msg] = received(sqs, url)
     event = parse_job(msg["Body"])
-    assert event.kind == "reply" and event.text == "Tambo" 
+    assert event.kind == "reply" and event.text == "Tambo" and event.reply_to_message_id == 30 
 
 
 def test_button_tap_from_unknown_user_is_ignored(queue):

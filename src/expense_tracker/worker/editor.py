@@ -2,7 +2,8 @@
 
 Flow: the summary message carries an Edit button. Tapping it shows one button per
 field. Category and payment method are picked from buttons; merchant, total and
-date are typed as the next message after a prompt the bot sends (open for 10 minutes).
+date are typed after a prompt the bot sends (open for 10 minutes). The prompt asks for a reply
+(force_reply) so the answer shows as a reply to it; plain text sent while it is open also works.
 
 Callback data (Telegram allows 64 bytes):
     e:<id>               open the field menu
@@ -132,6 +133,8 @@ class ExpenseEditor:
                 chat,
                 f"Escríbeme {TEXT_FIELDS[rest]}. (o /cancelar para salir)",
                 reply_to=msg,
+                # Opens the reply box aimed at this prompt, so the answer is visibly a reply to it.
+                reply_markup={"force_reply": True, "input_field_placeholder": LABELS[rest]},
             )
             self.store.add_pending(chat, prompt, expense.id, rest, msg)
             self.telegram.edit_markup(chat, msg, field_menu(expense.id))
@@ -155,6 +158,17 @@ class ExpenseEditor:
         if pending is not None and text.lower().startswith("/cancel"):
             self.store.clear_pending(event.chat_id)
             self.telegram.send_message(event.chat_id, "Cancelado.", reply_to=event.message_id)
+            return
+        stale_reply = (
+            pending is not None
+            and event.reply_to_message_id is not None
+            and event.reply_to_message_id != pending.prompt_message_id
+        )
+        if stale_reply:
+            # A reply to an older prompt: its edit is no longer open.
+            self.telegram.send_message(
+                event.chat_id, "Esa solicitud ya no está activa. Toca ✏️ Editar para empezar de nuevo.", reply_to=event.message_id
+            )
             return
         if pending is None:
             self.telegram.send_message(
