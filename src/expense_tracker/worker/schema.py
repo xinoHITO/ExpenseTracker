@@ -18,7 +18,6 @@ class Category(str, Enum):
     transport = "🚌Transporte"
     other = "Otros"
 
-
 class PaymentMethod(str, Enum):
     yape = "🟣Yape"
     plin = "🟢Plin"

@@ -28,7 +28,7 @@ RULES = """Rules:
 - "merchant" is the business name.
 - "date_text" is the purchase date copied EXACTLY as printed (for example "20/10/2026" or "20 oct 2026"). Do not reformat or convert it. Look for it near the texts "Fecha" or "Fecha y hora". Yape and Plin receipts print it like "23 Oct 2026" or "23 oct 2026". Ignore due dates and print times.
 - "total" is the final amount paid (after tax and discounts), as a number.
-- "currency" is an ISO 4217 code. "S/" means PEN. If none is shown, use {default_currency}.
+- "currency" is the currency of the receipt. "S/" and "S/." means PEN. "$" and "US$" means USD. Make sure to show this field in ISO 4217 code (e.g PEN,USD). If none is shown, use {default_currency}.
 - "tax" is the total tax line (IGV, VAT, IVA) if printed.
 - "payment_method" is one of: {payment_methods}.
 - "category" must be one of: {categories}.
