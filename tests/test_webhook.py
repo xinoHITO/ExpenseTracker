@@ -150,7 +150,7 @@ def test_tap_on_processing_label_does_nothing(queue):
     assert received(sqs, url) == []
 
 
-def test_reply_text_is_enqueued_as_edit(queue):
+def test_plain_text_is_enqueued_for_the_worker_to_decide(queue):
     sqs, url = queue
     update = {
         "update_id": 9,
@@ -159,14 +159,12 @@ def test_reply_text_is_enqueued_as_edit(queue):
             "from": {"id": 42},
             "chat": {"id": 42},
             "text": "Tambo",
-            "reply_to_message_id": 0,
-            "reply_to_message": {"message_id": 30},
         },
     }
     handler.lambda_handler(make_event(update), None)
     [msg] = received(sqs, url)
     event = parse_job(msg["Body"])
-    assert event.kind == "reply" and event.text == "Tambo" and event.reply_to_message_id == 30
+    assert event.kind == "reply" and event.text == "Tambo" 
 
 
 def test_button_tap_from_unknown_user_is_ignored(queue):

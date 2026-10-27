@@ -108,7 +108,7 @@ def extract_job(update: dict[str, Any]) -> ReceiptJob | None:
 
 
 def extract_edit(update: dict[str, Any]) -> EditEvent | None:
-    """A tap on a button of one of our messages, or a text reply to one."""
+    """A tap on a button of one of our messages, or a typed message that may be the value being asked for."""
     if cq := update.get("callback_query"):
         message = cq.get("message") or {}
         if not cq.get("data") or not message:
@@ -122,16 +122,17 @@ def extract_edit(update: dict[str, Any]) -> EditEvent | None:
             data=cq["data"],
         )
     message = update.get("message") or {}
-    replied = message.get("reply_to_message")
-    if replied and message.get("text"):
+    text = message.get("text") or ""
+    if text and not text.startswith(("/start", "/help")):
+        # Plain text could be the answer to a "send me the new total" prompt. Only the worker's
+        # database knows whether one is open, so the worker decides what to do with it.
         return EditEvent(
             update_id=update["update_id"],
             chat_id=message["chat"]["id"],
             user_id=message["from"]["id"],
             kind="reply",
             message_id=message["message_id"],
-            text=message["text"],
-            reply_to_message_id=replied["message_id"],
+            text=text,
         )
     return None
 

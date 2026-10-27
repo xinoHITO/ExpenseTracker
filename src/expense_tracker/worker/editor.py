@@ -2,7 +2,7 @@
 
 Flow: the summary message carries an Edit button. Tapping it shows one button per
 field. Category and payment method are picked from buttons; merchant, total and
-date are typed as a reply to a prompt the bot sends.
+date are typed as the next message after a prompt the bot sends (open for 10 minutes).
 
 Callback data (Telegram allows 64 bytes):
     e:<id>               open the field menu
@@ -130,9 +130,8 @@ class ExpenseEditor:
         elif action == "f" and rest in TEXT_FIELDS:
             prompt = self.telegram.send_message(
                 chat,
-                f"Envíame {TEXT_FIELDS[rest]}.",
+                f"Escríbeme {TEXT_FIELDS[rest]}. (o /cancelar para salir)",
                 reply_to=msg,
-                reply_markup={"force_reply": True, "input_field_placeholder": LABELS[rest]},
             )
             self.store.add_pending(chat, prompt, expense.id, rest, msg)
             self.telegram.edit_markup(chat, msg, field_menu(expense.id))
@@ -151,21 +150,25 @@ class ExpenseEditor:
     # -- typed replies -----------------------------------------------------
 
     def _reply(self, event: EditEvent) -> None:
-        pending = self.store.get_pending(event.chat_id, event.reply_to_message_id or 0)
+        pending = self.store.get_pending(event.chat_id)
+        text = (event.text or "").strip()
+        if pending is not None and text.lower().startswith("/cancel"):
+            self.store.clear_pending(event.chat_id)
+            self.telegram.send_message(event.chat_id, "Cancelado.", reply_to=event.message_id)
+            return
         if pending is None:
             self.telegram.send_message(
                 event.chat_id, "Por favor, envíame una foto de un recibo.", reply_to=event.message_id
             )
             return
-        text = (event.text or "").strip()
         try:
             fields = self._parse(pending.field, text)
         except InvalidValue as exc:
             self.telegram.send_message(
-                event.chat_id, f"Disculpa, {exc}. Responde de nuevo a mi mensaje con el nuevo valor.", reply_to=event.message_id
+                event.chat_id, f"Disculpa, {exc}. Escríbelo de nuevo, o /cancelar.", reply_to=event.message_id
             )
             return
-        self.store.clear_pending(event.chat_id, pending.prompt_message_id)
+        self.store.clear_pending(event.chat_id)
         self._apply(pending.expense_id, event.chat_id, pending.summary_message_id, **fields)
         self.telegram.send_message(event.chat_id, "✅ Actualizado.", reply_to=event.message_id)
 

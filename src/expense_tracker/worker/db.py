@@ -17,6 +17,7 @@ from sqlalchemy import (
     String,
     Text,
     create_engine,
+    delete,
     func,
     select,
 )
@@ -26,6 +27,9 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from expense_tracker.messages import ReceiptJob
 
 from .extractor import ExtractionResult
+
+
+PENDING_MAX_AGE = dt.timedelta(minutes=10)  # how long a "send me the new value" prompt stays open
 
 
 def _utcnow() -> dt.datetime:
@@ -164,7 +168,9 @@ class ExpenseStore:
         return expense
 
     def add_pending(self, chat_id: int, prompt_message_id: int, expense_id: int, field: str, summary_message_id: int) -> None:
+        """Open a 'send me the new value' prompt. A chat has at most one: a new prompt replaces the old."""
         with self._sessions.begin() as s:
+            s.execute(delete(PendingEdit).where(PendingEdit.chat_id == chat_id))
             s.merge(
                 PendingEdit(
                     chat_id=chat_id,
@@ -175,14 +181,21 @@ class ExpenseStore:
                 )
             )
 
-    def get_pending(self, chat_id: int, prompt_message_id: int) -> PendingEdit | None:
+    def get_pending(self, chat_id: int, max_age: dt.timedelta = PENDING_MAX_AGE) -> PendingEdit | None:
+        """The open prompt of this chat, unless it is older than max_age (then it is dropped)."""
         with self._sessions() as s:
-            return s.get(PendingEdit, (prompt_message_id, chat_id))
+            row = s.scalar(select(PendingEdit).where(PendingEdit.chat_id == chat_id))
+        if row is None:
+            return None
+        created = row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=dt.timezone.utc)
+        if _utcnow() - created > max_age:
+            self.clear_pending(chat_id)
+            return None
+        return row
 
-    def clear_pending(self, chat_id: int, prompt_message_id: int) -> None:
+    def clear_pending(self, chat_id: int) -> None:
         with self._sessions.begin() as s:
-            if row := s.get(PendingEdit, (prompt_message_id, chat_id)):
-                s.delete(row)
+            s.execute(delete(PendingEdit).where(PendingEdit.chat_id == chat_id))
 
     def record_failure(self, job: ReceiptJob, error: str, attempts: int) -> None:
         with self._sessions.begin() as s:

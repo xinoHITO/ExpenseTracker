@@ -406,24 +406,22 @@ def test_typed_reply_changes_total_and_clears_review_flag(saved):
     tg, store, expense, editor = saved
     assert store.get(expense.id).needs_review  # merchant was missing
     editor.handle(ev(data=f"f:{expense.id}:total", message_id=300))
-    prompt_id = 500 + len(tg.sent)
-    assert tg.markups[-1]["force_reply"] is True
+    assert tg.markups[-1] is None  # no force_reply: that makes Telegram pop up a reply bar later
 
-    editor.handle(ev("reply", message_id=310, text="S/ 99,90", reply_to_message_id=prompt_id))
+    editor.handle(ev("reply", message_id=310, text="S/ 99,90"))
     updated = store.get(expense.id)
     assert updated.total == Decimal("99.90") and not updated.needs_review
     assert "PEN 99.90" in tg.edited[-1][1] and tg.edited[-1][0] == 300
-    assert store.get_pending(42, prompt_id) is None
+    assert store.get_pending(42) is None
 
 
 def test_bad_value_keeps_the_prompt_open(saved):
     tg, store, expense, editor = saved
     editor.handle(ev(data=f"f:{expense.id}:date"))
-    prompt_id = 500 + len(tg.sent)
-    editor.handle(ev("reply", message_id=311, text="soon", reply_to_message_id=prompt_id))
+    editor.handle(ev("reply", message_id=311, text="soon"))
     assert "no pude leer" in tg.sent[-1][1]
-    assert store.get_pending(42, prompt_id) is not None
-    editor.handle(ev("reply", message_id=312, text="05/10/2026", reply_to_message_id=prompt_id))
+    assert store.get_pending(42) is not None
+    editor.handle(ev("reply", message_id=312, text="05/10/2026"))
     assert store.get(expense.id).purchase_date == dt.date(2026, 10, 5)
 
 
@@ -450,3 +448,36 @@ def test_every_button_path_puts_a_keyboard_back(saved):
     editor.handle(ev(data=f"f:{expense.id}:total"))  # prompt sent, menu restored
     kinds = [m["inline_keyboard"][0][0]["callback_data"] for _, m in tg.markup_edits]
     assert kinds == [f"e:{expense.id}", f"e:{expense.id}", f"f:{expense.id}:merchant"]
+
+
+def test_text_without_an_open_prompt_asks_for_a_photo(saved):
+    tg, _, _, editor = saved
+    editor.handle(ev("reply", message_id=320, text="hola"))
+    assert "foto" in tg.sent[-1][1]
+
+
+def test_cancel_closes_the_prompt(saved):
+    tg, store, expense, editor = saved
+    editor.handle(ev(data=f"f:{expense.id}:total"))
+    editor.handle(ev("reply", message_id=321, text="/cancelar"))
+    assert store.get_pending(42) is None and "Cancelado" in tg.sent[-1][1]
+
+
+def test_prompt_expires_after_ten_minutes(saved):
+    import datetime as dt
+
+    tg, store, expense, editor = saved
+    editor.handle(ev(data=f"f:{expense.id}:total"))
+    assert store.get_pending(42, max_age=dt.timedelta(minutes=10)) is not None
+    assert store.get_pending(42, max_age=dt.timedelta(seconds=-1)) is None  # older than the limit: dropped
+    editor.handle(ev("reply", message_id=322, text="55"))
+    assert store.get(expense.id).total == Decimal("23.60") and "foto" in tg.sent[-1][1]
+
+
+def test_a_new_prompt_replaces_the_old_one(saved):
+    tg, store, expense, editor = saved
+    editor.handle(ev(data=f"f:{expense.id}:total"))
+    editor.handle(ev(data=f"f:{expense.id}:merchant"))
+    assert store.get_pending(42).field == "merchant"
+    editor.handle(ev("reply", message_id=323, text="Tambo Centro"))
+    assert store.get(expense.id).merchant == "Tambo Centro"
