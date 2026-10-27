@@ -492,3 +492,9 @@ def test_reply_to_an_older_prompt_is_refused(saved):
     editor.handle(ev("reply", message_id=330, text="55", reply_to_message_id=old_prompt))
     assert "ya no está activa" in tg.sent[-1][1]
     assert store.get(expense.id).total == Decimal("23.60")
+
+
+def test_unknown_expense_id_removes_the_keyboard(saved):
+    tg, store, _, editor = saved
+    editor.handle(ev(data="e:9999"))
+    assert tg.markup_edits[-1] == (300, {"inline_keyboard": []})

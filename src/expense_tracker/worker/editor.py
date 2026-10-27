@@ -119,6 +119,12 @@ class ExpenseEditor:
         chat, msg = event.chat_id, event.message_id
         if not expense_id_text.isdigit():
             return
+        if self.store.get(int(expense_id_text)) is None:
+            # E.g. a receipt saved by another worker/database: nothing to edit, so don't leave
+            # the "Procesando…" label on the message.
+            log.warning("expense %s not found; removing the keyboard of message %s", expense_id_text, msg)
+            self.telegram.edit_markup(chat, msg, {"inline_keyboard": []})
+            return
         expense = self._owned(event, int(expense_id_text))
         if expense is None:
             return
