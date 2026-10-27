@@ -28,8 +28,8 @@ def format_summary(e: Expense) -> str:
         f"🏪 <b>{html.escape(e.merchant or 'Negocio desconocido')}</b>",
         f"💰 {total}",
         f"📅 {e.purchase_date.isoformat() if e.purchase_date else 'sin fecha'}",
-        f"🏷 {labels.category(e.category)}",
-        f"👛 {labels.payment(e.payment_method)}",
+        f"{labels.category(e.category)}",
+        f"{labels.payment(e.payment_method)}",
     ]
     if e.needs_review:
         lines.append(f"\n⚠️ Por favor revisa: {html.escape(e.review_notes or '')}")
