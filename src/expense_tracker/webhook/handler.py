@@ -151,7 +151,6 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     if not expected or not hmac.compare_digest(provided, expected):
         # Reject before parsing anything, so random traffic costs almost nothing.
         return _response(401)
-
     try:
         update = _parse_body(event)
     except (ValueError, UnicodeDecodeError):
@@ -168,21 +167,36 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         return _response(200)
 
     job = extract_job(update)
+    #2nd flow: user is editing an existing receipt
     if job is None and (edit := extract_edit(update)) is not None:
+        #enqueue failed ... we bail out
         if not _enqueue(edit.to_json(), edit.update_id):
             return _response(500)
         if callback:
             # Stops the spinner on the button; the worker does the actual edit.
             return _response(200, {"method": "answerCallbackQuery", "callback_query_id": callback["id"]})
+        #enqueue succeded! we're done so we send an OK response... the worker will consume the enqueued message later
         return _response(200)
+    
+    #User only sent text without any photo...
     if job is None:
         text = (message.get("text") or "").strip()
-        if chat_id is not None and (text.startswith("/start") or text.startswith("/help")):
-            return _reply(chat_id, HELP_TEXT)
+        #we check if the user is valid...
         if chat_id is not None:
-            return _reply(chat_id, "Por favor, envíame una foto de un recibo.", message.get("message_id"))
+            #just respond with the bot's inner commands from telegram
+            if text.startswith("/start") or text.startswith("/help"):
+                return _reply(chat_id, HELP_TEXT)
+            #let's ask him for a photo!
+            else:
+                return _reply(chat_id, "Por favor, envíame una foto de un recibo.", message.get("message_id"))
+        #not a valid user... just send an OK response and ignore
         return _response(200)
 
+    #1st flow: received a new receipt photo. We'll send that to AWS queue.
+    #we check if the queue succeded or not
     if not _enqueue(job.to_json(), job.update_id):
+        #enqueue failed response and bail out
         return _response(500)
-    return _reply(job.chat_id, "🧾 Recibido, procesando…", job.message_id)
+    else:
+        #enqueue succeded! respond with a "received" message
+        return _reply(job.chat_id, "🧾 Recibido, procesando…", job.message_id)
