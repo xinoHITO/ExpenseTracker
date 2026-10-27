@@ -8,6 +8,7 @@ Environment variables:
     QUEUE_URL         SQS queue URL (set by the SAM template)
     WEBHOOK_SECRET    must match the secret_token passed to setWebhook
     ALLOWED_USER_IDS  comma-separated Telegram user ids allowed to use the bot
+    TELEGRAM_BOT_TOKEN  optional; lets the Lambda show "Procesando…" on a tapped button
 
 Only the standard library and boto3 (bundled in the Lambda runtime) are used.
 """
@@ -19,6 +20,7 @@ import hmac
 import json
 import logging
 import os
+import urllib.request
 from typing import Any
 
 from expense_tracker.messages import EditEvent, ReceiptJob
@@ -31,6 +33,9 @@ HELP_TEXT = (
     "Envíame una foto de un recibo y registraré el gasto.\n"
     "Consejo: puedes añadir un texto a la foto, por ejemplo una categoría (\"comida\") o el metodo de pago (yape,plin,tarjeta), y lo tendré en cuenta."
 )
+
+# Shown on a tapped button until the worker finishes; "noop" taps are ignored.
+PROCESSING_MARKUP = {"inline_keyboard": [[{"text": "⏳ Procesando…", "callback_data": "noop"}]]}
 
 _sqs = None
 
@@ -104,6 +109,23 @@ def extract_job(update: dict[str, Any]) -> ReceiptJob | None:
     )
 
 
+def _telegram_call(method: str, **params: Any) -> None:
+    """Best-effort Bot API call. Never raises: the label is a nicety, the queue is what matters."""
+    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    if not token:
+        return
+    request = urllib.request.Request(
+        f"https://api.telegram.org/bot{token}/{method}",
+        data=json.dumps(params).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        urllib.request.urlopen(request, timeout=3).read()
+    except Exception as exc:
+        # Only the type is logged: some error texts contain the request URL, which holds the token.
+        log.warning("%s failed: %s", method, type(exc).__name__)
+
+
 def extract_edit(update: dict[str, Any]) -> EditEvent | None:
     """A tap on a button of one of our messages, or a text reply to one."""
     if cq := update.get("callback_query"):
@@ -169,6 +191,17 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     job = extract_job(update)
     #2nd flow: user is editing an existing receipt
     if job is None and (edit := extract_edit(update)) is not None:
+        if callback and edit.data == "noop":
+            # Tap on the "Procesando…" label: nothing to do.
+            return _response(200, {"method": "answerCallbackQuery", "callback_query_id": callback["id"]})
+        if callback:
+            # Before enqueueing, so the worker's final edit can never be overwritten by this one.
+            _telegram_call(
+                "editMessageReplyMarkup",
+                chat_id=edit.chat_id,
+                message_id=edit.message_id,
+                reply_markup=PROCESSING_MARKUP,
+            )
         #enqueue failed ... we bail out
         if not _enqueue(edit.to_json(), edit.update_id):
             return _response(500)

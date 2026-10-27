@@ -115,12 +115,13 @@ class ExpenseEditor:
     def _button(self, event: EditEvent) -> None:
         action, _, rest = (event.data or "").partition(":")
         expense_id_text, _, rest = rest.partition(":")
+        chat, msg = event.chat_id, event.message_id
         if not expense_id_text.isdigit():
             return
         expense = self._owned(event, int(expense_id_text))
         if expense is None:
             return
-        chat, msg = event.chat_id, event.message_id
+        # The webhook replaced the button with "Procesando…"; every path below puts a keyboard back.
 
         if action == "e":
             self.telegram.edit_markup(chat, msg, field_menu(expense.id))
@@ -134,6 +135,7 @@ class ExpenseEditor:
                 reply_markup={"force_reply": True, "input_field_placeholder": LABELS[rest]},
             )
             self.store.add_pending(chat, prompt, expense.id, rest, msg)
+            self.telegram.edit_markup(chat, msg, field_menu(expense.id))
         elif action == "f" and rest in CHOICES:
             self.telegram.edit_markup(chat, msg, choice_menu(expense.id, rest))
         elif action == "v":
@@ -141,6 +143,10 @@ class ExpenseEditor:
             if field in CHOICES and value in CHOICES[field]:
                 column = "category" if field == "category" else "payment_method"
                 self._apply(expense.id, chat, msg, **{column: value})
+                return
+            self.telegram.edit_markup(chat, msg, edit_button(expense.id))
+        else:
+            self.telegram.edit_markup(chat, msg, edit_button(expense.id))
 
     # -- typed replies -----------------------------------------------------
 

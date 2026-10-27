@@ -122,6 +122,42 @@ def test_button_tap_is_enqueued_and_acknowledged(queue):
     assert event.kind == "button" and event.data == "e:5" and event.message_id == 30
 
 
+def tap(data: str = "e:5") -> dict:
+    return {
+        "update_id": 8,
+        "callback_query": {
+            "id": "cb1",
+            "from": {"id": 42},
+            "data": data,
+            "message": {"message_id": 30, "chat": {"id": 42}},
+        },
+    }
+
+
+def test_tap_shows_processing_label_before_enqueueing(queue, monkeypatch):
+    sqs, url = queue
+    calls = []
+    monkeypatch.setattr(handler, "_telegram_call", lambda method, **p: calls.append((method, p, len(received(sqs, url)))))
+    handler.lambda_handler(make_event(tap()), None)
+    [(method, params, queued_at_call)] = calls
+    assert method == "editMessageReplyMarkup" and params["message_id"] == 30
+    assert params["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "noop"
+    assert queued_at_call == 0  # label first, queue second
+
+
+def test_tap_on_processing_label_does_nothing(queue, monkeypatch):
+    sqs, url = queue
+    monkeypatch.setattr(handler, "_telegram_call", lambda *a, **k: pytest.fail("should not edit"))
+    resp = handler.lambda_handler(make_event(tap("noop")), None)
+    assert json.loads(resp["body"])["method"] == "answerCallbackQuery"
+    assert received(sqs, url) == []
+
+
+def test_telegram_call_without_token_is_skipped(monkeypatch):
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    handler._telegram_call("editMessageReplyMarkup", chat_id=1)  # must not raise or hit the network
+
+
 def test_reply_text_is_enqueued_as_edit(queue):
     sqs, url = queue
     update = {

@@ -441,3 +441,12 @@ def test_consumer_routes_edit_events_and_deletes_them(sqs_queue, saved):
     QueueConsumer(sqs, url, proc, editor=editor, wait_seconds=1).poll_once()
     assert count(sqs, url) == 0
     assert store.get(expense.id).payment_method == "cash"
+
+
+def test_every_button_path_puts_a_keyboard_back(saved):
+    tg, _, expense, editor = saved
+    editor.handle(ev(data=f"v:{expense.id}:category:nonsense"))  # invalid value
+    editor.handle(ev(data=f"z:{expense.id}"))  # unknown action
+    editor.handle(ev(data=f"f:{expense.id}:total"))  # prompt sent, menu restored
+    kinds = [m["inline_keyboard"][0][0]["callback_data"] for _, m in tg.markup_edits]
+    assert kinds == [f"e:{expense.id}", f"e:{expense.id}", f"f:{expense.id}:merchant"]
