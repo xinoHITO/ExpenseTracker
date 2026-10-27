@@ -237,7 +237,7 @@ email if one waits over 2 hours.
 ### Upgrading to the Edit button
 Each summary message has an **Edit** button (fix merchant, total, date, category or payment method).
 Button taps travel through the same queue, so after updating the code:
-1. Redeploy the Lambda: `sam build -t infra/template.yaml` then `sam deploy`. Optionally add `TelegramBotToken=<bot token>` to `--parameter-overrides`: the webhook then shows "⏳ Procesando…" on a tapped button until the worker finishes. It stores the token as a Lambda environment variable; leave it out to skip the label.
+1. Redeploy the Lambda: `sam build -t infra/template.yaml` then `sam deploy`.
 2. Register the webhook again so Telegram also sends button taps: `python scripts/set_webhook.py set <WebhookUrl>`.
 3. Restart the worker. The new `pending_edits` table is created automatically.
 

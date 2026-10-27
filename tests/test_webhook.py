@@ -116,7 +116,7 @@ def test_button_tap_is_enqueued_and_acknowledged(queue):
         },
     }
     resp = handler.lambda_handler(make_event(update), None)
-    assert json.loads(resp["body"]) == {"method": "answerCallbackQuery", "callback_query_id": "cb1"}
+    assert json.loads(resp["body"])["method"] == "editMessageReplyMarkup"
     [msg] = received(sqs, url)
     event = parse_job(msg["Body"])
     assert event.kind == "button" and event.data == "e:5" and event.message_id == 30
@@ -134,28 +134,20 @@ def tap(data: str = "e:5") -> dict:
     }
 
 
-def test_tap_shows_processing_label_before_enqueueing(queue, monkeypatch):
+def test_tap_swaps_the_button_for_a_processing_label_and_enqueues(queue):
     sqs, url = queue
-    calls = []
-    monkeypatch.setattr(handler, "_telegram_call", lambda method, **p: calls.append((method, p, len(received(sqs, url)))))
-    handler.lambda_handler(make_event(tap()), None)
-    [(method, params, queued_at_call)] = calls
-    assert method == "editMessageReplyMarkup" and params["message_id"] == 30
-    assert params["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "noop"
-    assert queued_at_call == 0  # label first, queue second
+    resp = handler.lambda_handler(make_event(tap()), None)
+    body = json.loads(resp["body"])
+    assert body["method"] == "editMessageReplyMarkup" and body["message_id"] == 30 and body["chat_id"] == 42
+    assert body["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "noop"
+    assert len(received(sqs, url)) == 1
 
 
-def test_tap_on_processing_label_does_nothing(queue, monkeypatch):
+def test_tap_on_processing_label_does_nothing(queue):
     sqs, url = queue
-    monkeypatch.setattr(handler, "_telegram_call", lambda *a, **k: pytest.fail("should not edit"))
     resp = handler.lambda_handler(make_event(tap("noop")), None)
     assert json.loads(resp["body"])["method"] == "answerCallbackQuery"
     assert received(sqs, url) == []
-
-
-def test_telegram_call_without_token_is_skipped(monkeypatch):
-    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
-    handler._telegram_call("editMessageReplyMarkup", chat_id=1)  # must not raise or hit the network
 
 
 def test_reply_text_is_enqueued_as_edit(queue):
