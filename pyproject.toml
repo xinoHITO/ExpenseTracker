@@ -14,6 +14,7 @@ dependencies = []
 
 [project.optional-dependencies]
 worker = [
+    "babel>=2.14",
     "dateparser>=1.2",
     "tzdata>=2024.1",
     "boto3>=1.34",

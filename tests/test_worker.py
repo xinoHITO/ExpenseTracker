@@ -594,3 +594,33 @@ def test_command_event_round_trips_and_consumer_routes_it(sqs_queue, saved):
     proc = ReceiptProcessor(tg, ollama([]), store)
     QueueConsumer(sqs, url, proc, editor=editor, commands=CommandHandler(tg, store), wait_seconds=1).poll_once()
     assert count(sqs, url) == 0 and "Octubre 2026" in tg.sent[-1][1]
+
+
+# --- currency codes --------------------------------------------------------
+
+from expense_tracker.worker.currency import to_iso_code  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("PEN", "PEN"), ("pen", "PEN"), ("S/", "PEN"), ("S/.", "PEN"), ("S/ ", "PEN"),
+        ("USD", "USD"), ("US$", "USD"), ("$", "USD"), ("€", "EUR"), ("EUR", "EUR"),
+        ("R$", "BRL"), ("£", "GBP"),
+        ("", None), (None, None), ("xyz", None), ("soles", None),
+    ],
+)  # fmt: skip
+def test_to_iso_code(text, expected):
+    assert to_iso_code(text) == expected
+
+
+def test_symbol_from_the_model_is_stored_as_an_iso_code():
+    result = ollama([json.dumps(dict(GOOD, currency="S/."))]).extract(b"img", today=TODAY)
+    assert result.receipt.currency == "PEN"
+    assert not any("moneda" in i for i in result.issues)
+
+
+def test_unknown_currency_falls_back_to_default_and_is_flagged():
+    result = ollama([json.dumps(dict(GOOD, currency="soles"))]).extract(b"img", today=TODAY)
+    assert result.receipt.currency == "PEN"
+    assert any('moneda no reconocida "soles"' in i for i in result.issues)

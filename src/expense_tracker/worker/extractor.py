@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 import httpx
 from pydantic import ValidationError
 
+from .currency import to_iso_code
 from .dates import parse_receipt_date
 from .schema import Category, ModelOutput, PaymentMethod, ReceiptExtraction, sanity_issues
 
@@ -199,11 +200,15 @@ class OllamaExtractor:
             # The model missed the date but the transcription may still contain one.
             purchase_date = parse_receipt_date(raw_text, today)
 
+        currency = to_iso_code(out.currency)
+        if currency is None:
+            currency = self.default_currency
+
         receipt = ReceiptExtraction(
             merchant=out.merchant,
             purchase_date=purchase_date,
             total=out.total,
-            currency=(out.currency or self.default_currency).upper(),
+            currency=currency,
             tax=out.tax,
             category=out.category,
             payment_method=out.payment_method.value if out.payment_method else None,
@@ -215,6 +220,8 @@ class OllamaExtractor:
         if out.date_text and purchase_date is None:
             issues = [i for i in issues if i != "no se encontró la fecha"]
             issues.append(f'no se pudo leer la fecha "{out.date_text}"')
+        if out.currency and to_iso_code(out.currency) is None:
+            issues.append(f'moneda no reconocida "{out.currency}", se usó {self.default_currency}')
         if receipt.confidence < self.review_threshold:
             issues.append(f"baja confianza del modelo ({receipt.confidence:.2f})")
         return ExtractionResult(receipt=receipt, issues=issues, model=used, usage=list(self._usage))
