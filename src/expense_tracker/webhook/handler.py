@@ -35,6 +35,9 @@ HELP_TEXT = (
 # Replaces the tapped button until the worker finishes; taps on it ("noop") are ignored.
 PROCESSING_MARKUP = {"inline_keyboard": [[{"text": "⏳ Procesando…", "callback_data": "noop"}]]}
 
+# Commands whose answer takes a while get an instant acknowledgement from the Lambda itself.
+COMMAND_ACKS = {"mes": "⏳ Procesando reporte del mes…"}
+
 _sqs = None
 
 
@@ -219,6 +222,8 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     if job is None and (command := extract_command(update)) is not None:
         if not _enqueue(command.to_json(), command.update_id):
             return _response(500)
+        if ack := COMMAND_ACKS.get(command.command):
+            return _reply(command.chat_id, ack, command.message_id)
         return _response(200)
 
     #User only sent text without any photo...

@@ -29,7 +29,7 @@ from .telegram import TelegramClient
 
 log = logging.getLogger(__name__)
 
-TEXT_FIELDS = {"merchant": "el nuevo vendedor", "total": "el nuevo total", "date": "la nueva fecha"}
+TEXT_FIELDS = {"merchant": "el nuevo vendedor", "total": "el nuevo total", "date": "la nueva fecha en formato 30/12/2026"}
 CHOICES = {"category": [c.value for c in Category], "payment": [p.value for p in PaymentMethod]}
 LABELS = {"merchant": "Vendedor", "total": "Total", "date": "Fecha", "category": "Categoría", "payment": "Método de pago"}
 
@@ -132,7 +132,7 @@ class ExpenseEditor:
         elif action == "f" and rest in TEXT_FIELDS:
             prompt = self.telegram.send_message(
                 chat,
-                f"Escríbeme {TEXT_FIELDS[rest]}. (o /cancelar para salir)",
+                f"Escríbeme {TEXT_FIELDS[rest]} (o /cancelar para salir)",
                 reply_to=msg,
                 # Opens the reply box aimed at this prompt, so the answer is visibly a reply to it.
                 reply_markup={"force_reply": True, "input_field_placeholder": LABELS[rest]},

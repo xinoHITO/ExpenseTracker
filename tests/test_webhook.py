@@ -189,6 +189,17 @@ def test_slash_command_is_enqueued_as_a_command_event(queue):
     assert (event.command, event.args, event.message_id) == ("mes", "Septiembre 2025", 40)
 
 
+def test_mes_gets_an_instant_acknowledgement_but_cancelar_does_not(queue):
+    sqs, url = queue
+    resp = handler.lambda_handler(make_event(command_update("/mes")), None)
+    reply = json.loads(resp["body"])
+    assert reply["method"] == "sendMessage" and "Procesando reporte del mes" in reply["text"]
+    assert reply["reply_parameters"] == {"message_id": 40}
+    resp = handler.lambda_handler(make_event(command_update("/cancelar")), None)
+    assert json.loads(resp["body"]) == {}
+    assert len(received(sqs, url)) == 2
+
+
 def test_start_and_help_stay_in_the_lambda(queue):
     sqs, url = queue
     for text in ("/start", "/help", "/help@mi_bot"):
