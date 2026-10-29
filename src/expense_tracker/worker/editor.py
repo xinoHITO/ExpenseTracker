@@ -156,10 +156,6 @@ class ExpenseEditor:
     def _reply(self, event: EditEvent) -> None:
         pending = self.store.get_pending(event.chat_id)
         text = (event.text or "").strip()
-        if pending is not None and text.lower().startswith("/cancel"):
-            self.store.clear_pending(event.chat_id)
-            self.telegram.send_message(event.chat_id, "Cancelado.", reply_to=event.message_id)
-            return
         stale_reply = (
             pending is not None
             and event.reply_to_message_id is not None

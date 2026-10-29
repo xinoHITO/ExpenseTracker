@@ -6,8 +6,9 @@ import json
 import logging
 import threading
 
-from expense_tracker.messages import EditEvent, parse_job
+from expense_tracker.messages import CommandEvent, EditEvent, parse_job
 
+from .commands import CommandHandler
 from .editor import ExpenseEditor
 from .processor import PermanentJobError, ReceiptProcessor
 
@@ -21,6 +22,7 @@ class QueueConsumer:
         queue_url: str,
         processor: ReceiptProcessor,
         editor: ExpenseEditor | None = None,
+        commands: CommandHandler | None = None,
         wait_seconds: int = 20,
         max_receive_count: int = 3,
     ):
@@ -28,6 +30,7 @@ class QueueConsumer:
         self.queue_url = queue_url
         self.processor = processor
         self.editor = editor
+        self.commands = commands
         self.wait_seconds = wait_seconds
         self.max_receive_count = max_receive_count
         self.stopping = threading.Event()
@@ -58,7 +61,10 @@ class QueueConsumer:
             return
 
         if isinstance(job, EditEvent):
-            self._handle_edit(msg, job, attempts)
+            self._handle_event(msg, job, self.editor, attempts)
+            return
+        if isinstance(job, CommandEvent):
+            self._handle_event(msg, job, self.commands, attempts)
             return
 
         try:
@@ -81,13 +87,14 @@ class QueueConsumer:
         # Delete only after the expense is safely in the database.
         self._delete(msg)
 
-    def _handle_edit(self, msg: dict, event: EditEvent, attempts: int) -> None:
+    def _handle_event(self, msg: dict, event: EditEvent | CommandEvent, handler, attempts: int) -> None:
+        """Edits and commands: run the handler, delete the message only when it succeeded."""
         try:
-            if self.editor is not None:
-                self.editor.handle(event)
+            if handler is not None:
+                handler.handle(event)
         except Exception:
             # Leave it for a retry; after the last attempt SQS moves it to the dead-letter queue.
-            log.exception("edit %s failed (attempt %d/%d)", event.update_id, attempts, self.max_receive_count)
+            log.exception("%s %s failed (attempt %d/%d)", type(event).__name__, event.update_id, attempts, self.max_receive_count)
             return
         self._delete(msg)
 

@@ -21,7 +21,7 @@ import logging
 import os
 from typing import Any
 
-from expense_tracker.messages import EditEvent, ReceiptJob
+from expense_tracker.messages import CommandEvent, EditEvent, ReceiptJob
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -123,7 +123,7 @@ def extract_edit(update: dict[str, Any]) -> EditEvent | None:
         )
     message = update.get("message") or {}
     text = message.get("text") or ""
-    if text and not text.startswith(("/start", "/help")):
+    if text and not text.startswith("/"):
         # Plain text could be the answer to a "send me the new total" prompt. Only the worker's
         # database knows whether one is open, so the worker decides what to do with it.
         return EditEvent(
@@ -136,6 +136,26 @@ def extract_edit(update: dict[str, Any]) -> EditEvent | None:
             reply_to_message_id=(message.get("reply_to_message") or {}).get("message_id"),
         )
     return None
+
+
+def extract_command(update: dict[str, Any]) -> CommandEvent | None:
+    """A slash command for the worker. /start and /help are answered by the Lambda itself."""
+    message = update.get("message") or {}
+    text = (message.get("text") or "").strip()
+    if not text.startswith("/"):
+        return None
+    head, _, args = text.partition(" ")
+    command = head[1:].split("@")[0].lower()  # "/mes@my_bot" in groups
+    if not command or command in ("start", "help"):
+        return None
+    return CommandEvent(
+        update_id=update["update_id"],
+        chat_id=message["chat"]["id"],
+        user_id=message["from"]["id"],
+        message_id=message["message_id"],
+        command=command,
+        args=args.strip(),
+    )
 
 
 def _enqueue(body: str, update_id: int) -> bool:
@@ -195,6 +215,12 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         #enqueue succeded! we're done so we send an OK response... the worker will consume the enqueued message later
         return _response(200)
     
+    #3rd flow: a slash command (/mes, /cancelar) the worker answers
+    if job is None and (command := extract_command(update)) is not None:
+        if not _enqueue(command.to_json(), command.update_id):
+            return _response(500)
+        return _response(200)
+
     #User only sent text without any photo...
     if job is None:
         text = (message.get("text") or "").strip()

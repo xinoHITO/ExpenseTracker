@@ -59,7 +59,32 @@ class EditEvent:
         return cls(**{k: v for k, v in data.items() if k in known})
 
 
-def parse_job(body: str) -> "ReceiptJob | EditEvent":
-    if json.loads(body).get("type") == "edit":
+@dataclass(frozen=True)
+class CommandEvent:
+    """A slash command typed by the user, e.g. "/mes septiembre" (command="mes", args="septiembre")."""
+
+    update_id: int
+    chat_id: int
+    user_id: int
+    message_id: int
+    command: str  # lower case, without the slash or the @botname suffix
+    args: str = ""
+    version: int = SCHEMA_VERSION
+
+    def to_json(self) -> str:
+        return json.dumps({"type": "command", **asdict(self)}, separators=(",", ":"))
+
+    @classmethod
+    def from_json(cls, body: str) -> "CommandEvent":
+        data = json.loads(body)
+        known = {f for f in cls.__dataclass_fields__}
+        return cls(**{k: v for k, v in data.items() if k in known})
+
+
+def parse_job(body: str) -> "ReceiptJob | EditEvent | CommandEvent":
+    kind = json.loads(body).get("type")
+    if kind == "edit":
         return EditEvent.from_json(body)
+    if kind == "command":
+        return CommandEvent.from_json(body)
     return ReceiptJob.from_json(body)

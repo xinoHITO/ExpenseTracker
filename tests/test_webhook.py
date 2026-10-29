@@ -4,7 +4,7 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from expense_tracker.messages import ReceiptJob, parse_job
+from expense_tracker.messages import CommandEvent, ReceiptJob, parse_job
 from expense_tracker.webhook import handler
 
 SECRET = "s" * 40
@@ -173,3 +173,32 @@ def test_button_tap_from_unknown_user_is_ignored(queue):
     update = {"update_id": 10, "callback_query": {"id": "x", "from": {"id": 5}, "data": "e:1", "message": {"message_id": 1, "chat": {"id": 5}}}}
     resp = handler.lambda_handler(make_event(update), None)
     assert resp["statusCode"] == 200 and received(sqs, url) == []
+
+
+def command_update(text: str) -> dict:
+    return {"update_id": 11, "message": {"message_id": 40, "from": {"id": 42}, "chat": {"id": 42}, "text": text}}
+
+
+def test_slash_command_is_enqueued_as_a_command_event(queue):
+    sqs, url = queue
+    resp = handler.lambda_handler(make_event(command_update("/mes@mi_bot Septiembre 2025")), None)
+    assert resp["statusCode"] == 200
+    [msg] = received(sqs, url)
+    event = parse_job(msg["Body"])
+    assert isinstance(event, CommandEvent)
+    assert (event.command, event.args, event.message_id) == ("mes", "Septiembre 2025", 40)
+
+
+def test_start_and_help_stay_in_the_lambda(queue):
+    sqs, url = queue
+    for text in ("/start", "/help", "/help@mi_bot"):
+        resp = handler.lambda_handler(make_event(command_update(text)), None)
+        assert "recibo" in json.loads(resp["body"])["text"]
+    assert received(sqs, url) == []
+
+
+def test_plain_text_is_not_a_command(queue):
+    sqs, url = queue
+    handler.lambda_handler(make_event(command_update("55.20")), None)
+    [msg] = received(sqs, url)
+    assert not isinstance(parse_job(msg["Body"]), CommandEvent)

@@ -8,6 +8,7 @@ import signal
 import boto3
 
 from .config import get_settings
+from .commands import CommandHandler
 from .consumer import QueueConsumer
 from .editor import ExpenseEditor
 from .db import ExpenseStore, init_db, make_engine
@@ -52,6 +53,7 @@ def build_consumer() -> QueueConsumer:
         queue_url=s.queue_url,
         processor=processor,
         editor=ExpenseEditor(telegram, store),
+        commands=CommandHandler(telegram, store, s.timezone),
         wait_seconds=s.sqs_wait_seconds,
         max_receive_count=s.max_receive_count,
     )

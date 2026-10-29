@@ -53,6 +53,7 @@ class Settings(BaseSettings):
 
     # Receipts
     default_currency: str = "PEN"
+    timezone: str = "America/Lima"  # decides what "this month" means for /mes
     # Longest side, in pixels, the photo is shrunk to before the model sees it. Fewer pixels
     # means fewer image tokens and a faster, lighter run. Raise it (e.g. 1280, 1600) if
     # small print gets misread.

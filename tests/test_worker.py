@@ -457,13 +457,6 @@ def test_text_without_an_open_prompt_asks_for_a_photo(saved):
     assert "foto" in tg.sent[-1][1]
 
 
-def test_cancel_closes_the_prompt(saved):
-    tg, store, expense, editor = saved
-    editor.handle(ev(data=f"f:{expense.id}:total"))
-    editor.handle(ev("reply", message_id=321, text="/cancelar"))
-    assert store.get_pending(42) is None and "Cancelado" in tg.sent[-1][1]
-
-
 def test_prompt_expires_after_ten_minutes(saved):
     import datetime as dt
 
@@ -498,3 +491,106 @@ def test_unknown_expense_id_removes_the_keyboard(saved):
     tg, store, _, editor = saved
     editor.handle(ev(data="e:9999"))
     assert tg.markup_edits[-1] == (300, {"inline_keyboard": []})
+
+
+# --- /mes and /cancelar ----------------------------------------------------
+
+from expense_tracker.messages import CommandEvent  # noqa: E402
+from expense_tracker.worker.commands import CommandHandler  # noqa: E402
+from expense_tracker.worker.report import format_month_report, parse_month_arg  # noqa: E402
+
+OCT = dt.date(2026, 10, 29)
+
+
+@pytest.mark.parametrize(
+    "args,expected",
+    [
+        ("", (2026, 10)),
+        ("9", (2026, 9)),
+        ("septiembre", (2026, 9)),
+        ("Sep", (2026, 9)),
+        ("september", (2026, 9)),
+        ("octubre", (2026, 10)),
+        ("diciembre", (2025, 12)),  # most recent December that is not in the future
+        ("sep 2025", (2025, 9)),
+        ("9 2025", (2025, 9)),
+        ("diciembre 2026", (2026, 12)),  # an explicit year is respected
+        ("13", None),
+        ("0", None),
+        ("ayer", None),
+        ("hola", None),
+        ("sep 2025 extra", None),
+    ],
+)
+def test_parse_month_arg(args, expected):
+    assert parse_month_arg(args, OCT) == expected
+
+
+def test_report_groups_by_currency_and_shows_share():
+    rows = [
+        ("🥬Viveres", "PEN", Decimal("300.00"), 2),
+        ("🍔Comida", "PEN", Decimal("100.00"), 1),
+        ("Otros", "USD", Decimal("25.00"), 1),
+    ]
+    text = format_month_report(2026, 10, rows, to_review=2, undated=3)
+    assert "<b>Octubre 2026</b>" in text
+    assert "PEN 400.00</b> · 3 gastos" in text and "🥬Viveres  PEN 300.00 (75%) · 2" in text
+    assert "USD 25.00</b> · 1 gasto" in text
+    assert "⚠️ 2 por revisar" in text and "3 sin fecha" in text
+
+
+def test_report_for_an_empty_month():
+    assert "Sin gastos en septiembre 2026" in format_month_report(2026, 9, [])
+
+
+def cmd(command, args="", **kw) -> CommandEvent:
+    base = dict(update_id=3000, chat_id=42, user_id=42, message_id=400, command=command, args=args)
+    return CommandEvent(**{**base, **kw})
+
+
+@pytest.fixture
+def commands(saved):
+    tg, store, expense, _ = saved
+    return tg, store, expense, CommandHandler(tg, store)
+
+
+def test_mes_reports_the_month_of_the_stored_purchase_date(commands):
+    tg, store, expense, handler = commands
+    handler.handle(cmd("mes", "octubre 2026"))  # GOOD has date_text 20/10/2026
+    text = tg.sent[-1][1]
+    assert "Octubre 2026" in text and "PEN 23.60" in text and "🥬Viveres" in text
+    handler.handle(cmd("mes", "septiembre 2026"))
+    assert "Sin gastos en septiembre 2026" in tg.sent[-1][1]
+
+
+def test_mes_with_a_bad_argument_explains(commands):
+    tg, _, _, handler = commands
+    handler.handle(cmd("mes", "hola"))
+    assert "No entendí el mes" in tg.sent[-1][1]
+
+
+def test_unknown_command(commands):
+    tg, _, _, handler = commands
+    handler.handle(cmd("foo"))
+    assert "No conozco ese comando" in tg.sent[-1][1]
+
+
+def test_cancelar_closes_the_open_prompt(saved):
+    tg, store, expense, editor = saved
+    handler = CommandHandler(tg, store)
+    handler.handle(cmd("cancelar"))
+    assert "No hay nada que cancelar" in tg.sent[-1][1]
+    editor.handle(ev(data=f"f:{expense.id}:total"))
+    handler.handle(cmd("cancelar"))
+    assert store.get_pending(42) is None and "Cancelado" in tg.sent[-1][1]
+
+
+def test_command_event_round_trips_and_consumer_routes_it(sqs_queue, saved):
+    sqs, url = sqs_queue
+    tg, store, expense, editor = saved
+    event = cmd("mes", "octubre 2026")
+    assert parse_job(event.to_json()) == event
+    sqs.send_message(QueueUrl=url, MessageBody=event.to_json())
+    proc = ReceiptProcessor(tg, ollama([]), store)
+    QueueConsumer(sqs, url, proc, editor=editor, commands=CommandHandler(tg, store), wait_seconds=1).poll_once()
+    assert count(sqs, url) == 0 and "Octubre 2026" in tg.sent[-1][1]

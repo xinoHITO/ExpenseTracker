@@ -243,6 +243,15 @@ Button taps travel through the same queue, so after updating the code:
 
 ---
 
+### Commands
+- `/mes` shows the expenses of the current month (by the purchase date stored on each expense), grouped by currency and category. `/mes 9`, `/mes septiembre` and `/mes sep 2025` show other months. A month name with no year means the most recent such month that is not in the future. "This month" uses `TIMEZONE` in `.env` (default `America/Lima`).
+- `/cancelar` closes an open edit prompt.
+- `/start` and `/help` are answered by the Lambda and need no worker.
+
+Commands travel through the queue as their own message type, so after updating run `pip install -e ".[worker]"` (new `tzdata` dependency), `sam build -t infra/template.yaml`, `sam deploy`, and restart the worker. To list them in Telegram's command menu, send `/setcommands` to @BotFather once and answer with `mes - Resumen de gastos del mes` and `cancelar - Cancelar la edición abierta`.
+
+---
+
 ## Troubleshooting
 
 | Symptom | Check |

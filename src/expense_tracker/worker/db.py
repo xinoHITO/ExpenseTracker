@@ -222,6 +222,19 @@ class ExpenseStore:
             )
             return [(c, cur, t or Decimal(0), n) for c, cur, t, n in rows]
 
+    def month_flags(self, year: int, month: int) -> tuple[int, int]:
+        """(expenses of that month still flagged for review, expenses with no date at all)."""
+        start = dt.date(year, month, 1)
+        end = dt.date(year + (month == 12), month % 12 + 1, 1)
+        with self._sessions() as s:
+            to_review = s.scalar(
+                select(func.count()).where(
+                    Expense.purchase_date >= start, Expense.purchase_date < end, Expense.needs_review
+                )
+            )
+            undated = s.scalar(select(func.count()).where(Expense.purchase_date.is_(None)))
+        return to_review or 0, undated or 0
+
     def recent(self, limit: int = 20) -> list[Expense]:
         with self._sessions() as s:
             return list(s.scalars(select(Expense).order_by(Expense.id.desc()).limit(limit)))
