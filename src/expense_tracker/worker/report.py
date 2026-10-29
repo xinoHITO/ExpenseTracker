@@ -67,7 +67,7 @@ def format_month_report(
         lines.append(f"\n💰 <b>{currency} {grand:,.2f}</b> · {count} {'gasto' if count == 1 else 'gastos'}")
         for category, total, n in items:
             share = round(total / grand * 100) if grand else 0
-            lines.append(f"{html.escape(category)}  {currency} {total:,.2f} ({share}%) · {n}")
+            lines.append(f"{html.escape(category)}      {currency} {total:,.2f} ({share}%) · {n}")
     if to_review:
         lines.append(f"\n⚠️ {to_review} por revisar")
     if undated:
