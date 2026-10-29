@@ -50,7 +50,8 @@ class QueueConsumer:
 
     def _delete(self, msg: dict) -> None:
         self.sqs.delete_message(QueueUrl=self.queue_url, ReceiptHandle=msg["ReceiptHandle"])
-
+    
+    #here we parse the SQS queue messages one by one
     def _handle(self, msg: dict) -> None:
         attempts = int(msg.get("Attributes", {}).get("ApproximateReceiveCount", "1"))
         try:
@@ -60,13 +61,15 @@ class QueueConsumer:
             self._delete(msg)
             return
 
+        #2nd flow: the user pressed on of the edit buttons in a receipt
         if isinstance(job, EditEvent):
             self._handle_event(msg, job, self.editor, attempts)
             return
+        #3rd flow: the user input a command (/mes /start /help)
         if isinstance(job, CommandEvent):
             self._handle_event(msg, job, self.commands, attempts)
             return
-
+        #1st flow: the user sent a photo of a receipt. We'll parse this with AI and save it in the DB
         try:
             self.processor.process(job)
         except PermanentJobError as exc:
@@ -84,7 +87,7 @@ class QueueConsumer:
             # Leave the message: it reappears after the visibility timeout.
             return
 
-        # Delete only after the expense is safely in the database.
+        # Delete the SQS queue message only after the expense is safely in the database.
         self._delete(msg)
 
     def _handle_event(self, msg: dict, event: EditEvent | CommandEvent, handler, attempts: int) -> None:
