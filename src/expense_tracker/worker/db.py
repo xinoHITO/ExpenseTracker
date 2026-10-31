@@ -95,7 +95,7 @@ class PendingEdit(Base):
 
     prompt_message_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     chat_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    expense_id: Mapped[int] = mapped_column(ForeignKey("expenses.id"))
+    expense_id: Mapped[int | None] = mapped_column(ForeignKey("expenses.id"), nullable=True)
     field: Mapped[str] = mapped_column(String(32))
     summary_message_id: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

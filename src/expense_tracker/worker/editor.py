@@ -156,6 +156,19 @@ class ExpenseEditor:
     def _reply(self, event: EditEvent) -> None:
         pending = self.store.get_pending(event.chat_id)
         text = (event.text or "").strip()
+
+        #for the /pago command when the user input just "/pago" without any amount
+        if pending.field == "pago":
+            try:
+                total = parse_total(text)
+            except InvalidValue as exc:
+                self.telegram.send_message(event.chat_id, f"Disculpa, {exc}. Escríbelo de nuevo, o /cancelar.", reply_to=event.message_id)
+                return
+            self.store.clear_pending(event.chat_id)
+            expense = self.store.save_with_cash(total, dt.date.today(), event.update_id, event.chat_id, event.message_id)
+            self.telegram.send_message(event.chat_id, format_summary(expense), reply_to=event.message_id, reply_markup=edit_button(expense.id))
+            return
+
         stale_reply = (
             pending is not None
             and event.reply_to_message_id is not None
