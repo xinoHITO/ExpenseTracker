@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import datetime as dt
-import html
 from zoneinfo import ZoneInfo
 
 from expense_tracker.messages import CommandEvent
 from sqlalchemy.exc import IntegrityError
 
-from expense_tracker.worker.editor import parse_total
+from expense_tracker.worker.editor import InvalidValue, parse_total
 from expense_tracker.worker.processor import edit_button, format_summary
 
-from .db import Expense, ExpenseStore
+from .db import ExpenseStore
 from .report import format_month_report, parse_month_arg
 from .telegram import TelegramClient
 
@@ -50,6 +49,11 @@ class CommandHandler:
         try:
             tokens = event.args.split()
             if len(tokens) > 0 and tokens[0].isdigit():
+                try:
+                    total = parse_total(tokens[0])
+                except InvalidValue as exc:
+                    self.telegram.send_message(event.chat_id, f"Disculpa, {exc}. Escríbelo de nuevo, o /cancelar.", reply_to=event.message_id)
+                    return
                 total = parse_total(tokens[0])
                 date = dt.datetime.now(self.tz).date()                    
                 if total is not None:

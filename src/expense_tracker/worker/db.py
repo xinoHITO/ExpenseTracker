@@ -121,7 +121,7 @@ class ExpenseStore:
         with self._sessions() as s:
             return s.scalar(select(Expense).where(Expense.image_sha256 == sha256).order_by(Expense.id))
 
-    def save_with_cash(self,cash_total:int,date:dt.date,  update_id: int, chat_id: int,message_id: int) -> Expense:
+    def save_with_cash(self,cash_total:float,date:dt.date,  update_id: int, chat_id: int,message_id: int) -> Expense:
         """Store the expense without a photo to analyze"""        
         expense = Expense(
             update_id=update_id,
