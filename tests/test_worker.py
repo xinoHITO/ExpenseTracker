@@ -591,9 +591,9 @@ def _last_expense(store):
 
 def test_pago_with_amount_saves_a_cash_expense(commands):
     tg, store, _, handler = commands
-    handler.handle(cmd("pago", "12,50 taxi"))
+    handler.handle(cmd("pago", "12,50 cafeteria sarcletti"))
     e = _last_expense(store)
-    assert (e.total, e.currency, e.merchant, e.model) == (Decimal("12.50"), "PEN", "taxi", "manual")
+    assert (e.total, e.currency, e.merchant, e.model) == (Decimal("12.50"), "PEN", "cafeteria sarcletti", "manual")
     assert e.payment_method == "💵Efectivo" and e.telegram_file_unique_id == "manual"
     assert "12.50" in tg.sent[-1][1]
 
