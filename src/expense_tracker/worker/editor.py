@@ -184,13 +184,15 @@ class ExpenseEditor:
 
         #for the /pago command when the user input just "/pago" without any amount
         if pending.field == "pago":
+            amount, *rest = text.split(maxsplit=1)
             try:
-                total = parse_total(text)
+                total = parse_total(amount)
             except InvalidValue as exc:
                 self.telegram.send_message(event.chat_id, f"Disculpa, {exc}. Escríbelo de nuevo, o /cancelar.", reply_to=event.message_id)
                 return
+            merchant = rest[0].strip()[:255] if rest else None
             self.store.clear_pending(event.chat_id)
-            register_cash_payment(self.telegram, self.store, self.tz, self.default_currency, event, total)
+            register_cash_payment(self.telegram, self.store, self.tz, self.default_currency, event, total, merchant or None)
             return
 
         try:

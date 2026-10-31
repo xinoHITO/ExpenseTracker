@@ -616,6 +616,15 @@ def test_pago_without_amount_asks_then_the_reply_saves(saved):
     assert e.total == Decimal("25.00") and store.get_pending(42) is None
 
 
+def test_pago_reply_accepts_a_merchant(saved):
+    tg, store, _, editor = saved
+    CommandHandler(tg, store).handle(cmd("pago"))
+    pending = store.get_pending(42)
+    editor.handle(ev(kind="reply", text="12,50 taxi", reply_to_message_id=pending.prompt_message_id, update_id=3000))
+    e = _last_expense(store)
+    assert e.total == Decimal("12.50") and e.merchant == "taxi"
+
+
 def test_pago_redelivery_does_not_duplicate(commands):
     tg, store, _, handler = commands
     handler.handle(cmd("pago", "10"))
