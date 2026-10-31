@@ -28,6 +28,7 @@ from expense_tracker.messages import ReceiptJob
 from expense_tracker.worker.schema import Category, PaymentMethod
 
 from .extractor import ExtractionResult
+from .config import get_settings
 
 
 PENDING_MAX_AGE = dt.timedelta(minutes=10)  # how long a "send me the new value" prompt stays open
@@ -122,6 +123,8 @@ class ExpenseStore:
             return s.scalar(select(Expense).where(Expense.image_sha256 == sha256).order_by(Expense.id))
 
     def save_with_cash(self,cash_total:float,date:dt.date,  update_id: int, chat_id: int,message_id: int) -> Expense:
+        settings = get_settings()
+        
         """Store the expense without a photo to analyze"""        
         expense = Expense(
             update_id=update_id,
@@ -131,7 +134,7 @@ class ExpenseStore:
             image_sha256="",
             purchase_date=date,
             total=_money(cash_total),
-            currency="PEN",
+            currency=settings.default_currency,
             category=Category.other.value,
             payment_method=PaymentMethod.cash.value,
             confidence=1,
