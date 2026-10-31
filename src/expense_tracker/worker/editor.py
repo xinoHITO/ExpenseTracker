@@ -29,6 +29,7 @@ from .db import Expense, ExpenseStore
 from .processor import edit_button, format_summary
 from .schema import Category, PaymentMethod
 from .telegram import TelegramClient
+from .config import get_settings
 
 log = logging.getLogger(__name__)
 
@@ -188,7 +189,9 @@ class ExpenseEditor:
             self.store.clear_pending(event.chat_id)
             date = dt.datetime.now(self.tz).date() 
             try:                   
-                expense = self.store.save_with_cash(total, date, event.update_id, event.chat_id, event.message_id)
+                
+                currency = get_settings().default_currency
+                expense = self.store.save_with_cash(total,currency, date, event.update_id, event.chat_id, event.message_id)
                 self.telegram.send_message(event.chat_id, format_summary(expense), reply_to=event.message_id, reply_markup=edit_button(expense.id))
             except IntegrityError:
                 existing = self.store.find_by_update(event.update_id)
