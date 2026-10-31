@@ -36,7 +36,9 @@ HELP_TEXT = (
 PROCESSING_MARKUP = {"inline_keyboard": [[{"text": "⏳ Procesando…", "callback_data": "noop"}]]}
 
 # Commands whose answer takes a while get an instant acknowledgement from the Lambda itself.
-COMMAND_ACKS = {"mes": "⏳ Procesando reporte del mes…"}
+COMMAND_ACKS = {"mes": "⏳ Procesando reporte del mes…",
+                "pago": "⏳ Procesando pago..."
+                }
 
 _sqs = None
 

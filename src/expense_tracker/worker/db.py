@@ -25,6 +25,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from expense_tracker.messages import ReceiptJob
+from expense_tracker.worker.schema import Category, PaymentMethod
 
 from .extractor import ExtractionResult
 
@@ -119,6 +120,27 @@ class ExpenseStore:
     def find_duplicate_image(self, sha256: str) -> Expense | None:
         with self._sessions() as s:
             return s.scalar(select(Expense).where(Expense.image_sha256 == sha256).order_by(Expense.id))
+
+    def save_with_cash(self,cash_total:int,date:dt.date,  update_id: int, chat_id: int,message_id: int) -> Expense:
+        """Store the expense without a photo to analyze"""        
+        expense = Expense(
+            update_id=update_id,
+            chat_id=chat_id,
+            message_id=message_id,
+            telegram_file_unique_id="None",
+            image_sha256="",
+            purchase_date=date,
+            total=_money(cash_total),
+            currency="PEN",
+            category=Category.other.value,
+            payment_method=PaymentMethod.cash.value,
+            confidence=1,
+            needs_review=False,
+            model="manual"
+        )
+        with self._sessions.begin() as s:
+            s.add(expense)
+        return expense
 
     def save(self, job: ReceiptJob, sha256: str, result: ExtractionResult) -> Expense:
         """Store the expense."""
