@@ -52,8 +52,8 @@ def build_consumer() -> QueueConsumer:
         ),
         queue_url=s.queue_url,
         processor=processor,
-        editor=ExpenseEditor(telegram, store,s.timezone),
-        commands=CommandHandler(telegram, store, s.timezone),
+        editor=ExpenseEditor(telegram, store, s.timezone, s.default_currency),
+        commands=CommandHandler(telegram, store, s.timezone, s.default_currency),
         wait_seconds=s.sqs_wait_seconds,
         max_receive_count=s.max_receive_count,
     )

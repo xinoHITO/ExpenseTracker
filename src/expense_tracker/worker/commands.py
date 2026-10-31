@@ -6,21 +6,22 @@ import datetime as dt
 from zoneinfo import ZoneInfo
 
 from expense_tracker.messages import CommandEvent
-from sqlalchemy.exc import IntegrityError
 
 from expense_tracker.worker.editor import InvalidValue, parse_total
-from expense_tracker.worker.processor import edit_button, format_summary
 
 from .db import ExpenseStore
+from .payments import register_cash_payment
 from .report import format_month_report, parse_month_arg
 from .telegram import TelegramClient
 
 
 class CommandHandler:
-    def __init__(self, telegram: TelegramClient, store: ExpenseStore, timezone: str = "America/Lima"):
+    def __init__(self, telegram: TelegramClient, store: ExpenseStore, timezone: str = "America/Lima",
+                 default_currency: str = "PEN"):
         self.telegram = telegram
         self.store = store
         self.tz = ZoneInfo(timezone)
+        self.default_currency = default_currency
         self._commands = {"mes": self._month,
                           "pago": self._pay,
                           "cancelar": self._cancel}
@@ -46,36 +47,23 @@ class CommandHandler:
         self._say(event, format_month_report(year, month, self.store.month_summary(year, month), to_review, undated))
 
     def _pay(self, event: CommandEvent) -> None:
+        tokens = event.args.split()
+        if not tokens:
+            prompt_id = self.telegram.send_message(
+                chat_id=event.chat_id,
+                text="¿Cuánto fue? Escribe el monto (o /cancelar para salir)",
+                reply_to=event.message_id,
+                reply_markup={"force_reply": True, "input_field_placeholder": "Monto"},
+            )
+            self.store.add_pending(event.chat_id, prompt_id, None, "pago", event.message_id)
+            return
         try:
-            tokens = event.args.split()
-            if len(tokens) > 0:                
-                try:
-                    total = parse_total(tokens[0])
-                except InvalidValue as exc:
-                    self.telegram.send_message(event.chat_id, f"Disculpa, {exc}. Escríbelo de nuevo, o /cancelar.", reply_to=event.message_id)
-                    return
-                date = dt.datetime.now(self.tz).date()                    
-                if total is not None:
-                    saved_expense = self.store.save_with_cash(total,date,event.update_id,event.chat_id,event.message_id)
-                    self.telegram.send_message(
-                        event.chat_id, format_summary(saved_expense), reply_to=event.message_id, reply_markup=edit_button(saved_expense.id)
-                    )
-            else:
-                #here we should reply asking the user to input the amount for the payment
-                reply_message_id = self.telegram.send_message(
-                    chat_id=event.chat_id,
-                    text="¿Cuánto fue? Escribe el monto (o /cancelar para salir)",
-                    reply_to=event.message_id,
-                    reply_markup={"force_reply": True, "input_field_placeholder": "Monto"}
-                )
-                self.store.add_pending(event.chat_id,reply_message_id,None,"pago",event.message_id)
-        except IntegrityError:
-            existing = self.store.find_by_update(event.update_id)
-            if existing is None:
-                self.telegram.send_message(chat_id=event.chat_id,
-                                                       text="Ocurrió un problema. No se pudo registrar tu pago",
-                                                       reply_to=event.message_id
-                                                       )            
+            total = parse_total(tokens[0])
+        except InvalidValue as exc:
+            self._say(event, f"Disculpa, {exc}. Prueba por ejemplo /pago 12.50")
+            return
+        merchant = " ".join(tokens[1:])[:255] or None
+        register_cash_payment(self.telegram, self.store, self.tz, self.default_currency, event, total, merchant)
 
     def _cancel(self, event: CommandEvent) -> None:
         if self.store.get_pending(event.chat_id) is None:

@@ -248,7 +248,9 @@ Button taps travel through the same queue, so after updating the code:
 - `/cancelar` closes an open edit prompt.
 - `/start` and `/help` are answered by the Lambda and need no worker.
 
-Commands travel through the queue as their own message type, so after updating run `pip install -e ".[worker]"` (new `tzdata` dependency), `sam build -t infra/template.yaml`, `sam deploy`, and restart the worker. To list them in Telegram's command menu, send `/setcommands` to @BotFather once and answer with `mes - Resumen de gastos del mes` and `cancelar - Cancelar la edición abierta`.
+Commands travel through the queue as their own message type, so after updating run `pip install -e ".[worker]"` (new `tzdata` dependency), `sam build -t infra/template.yaml`, `sam deploy`, and restart the worker. To list them in Telegram's command menu, send `/setcommands` to @BotFather once and answer with `mes - Resumen de gastos del mes`, `pago - Registrar un pago en efectivo` and `cancelar - Cancelar la edición abierta`.
+
+`/pago 12.50 taxi` registers a cash payment without a photo (today's date, default currency, optional merchant); a bare `/pago` asks for the amount. Because `pending_edits.expense_id` is now nullable, drop that table once in each existing database so it is recreated: `DROP TABLE IF EXISTS pending_edits;`.
 
 ---
 

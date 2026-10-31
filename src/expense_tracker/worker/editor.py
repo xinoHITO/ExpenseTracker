@@ -19,17 +19,16 @@ import logging
 import re
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy.exc import IntegrityError
 from zoneinfo import ZoneInfo
 
 from expense_tracker.messages import EditEvent
 
 from .dates import parse_receipt_date
 from .db import Expense, ExpenseStore
+from .payments import register_cash_payment
 from .processor import edit_button, format_summary
 from .schema import Category, PaymentMethod
 from .telegram import TelegramClient
-from .config import get_settings
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +43,8 @@ class InvalidValue(ValueError):
 
 def parse_total(text: str) -> Decimal:
     """'23.60', '23,60', 'S/ 1,234.50' and '1.234,50' all work."""
+    if re.match(r"\s*-", text):
+        raise InvalidValue("el total debe ser mayor que cero")
     cleaned = re.sub(r"[^\d.,]", "", text).strip(".,")
     if not cleaned:
         raise InvalidValue("eso no parece un monto válido")
@@ -93,10 +94,12 @@ def choice_menu(expense_id: int, field: str) -> dict:
 
 
 class ExpenseEditor:
-    def __init__(self, telegram: TelegramClient, store: ExpenseStore, timezone: str = "America/Lima"):
+    def __init__(self, telegram: TelegramClient, store: ExpenseStore, timezone: str = "America/Lima",
+                 default_currency: str = "PEN"):
         self.telegram = telegram
         self.store = store
         self.tz = ZoneInfo(timezone)
+        self.default_currency = default_currency
 
     def handle(self, event: EditEvent) -> None:
         if event.kind == "button":
@@ -187,19 +190,9 @@ class ExpenseEditor:
                 self.telegram.send_message(event.chat_id, f"Disculpa, {exc}. Escríbelo de nuevo, o /cancelar.", reply_to=event.message_id)
                 return
             self.store.clear_pending(event.chat_id)
-            date = dt.datetime.now(self.tz).date() 
-            try:                   
-                
-                currency = get_settings().default_currency
-                expense = self.store.save_with_cash(total,currency, date, event.update_id, event.chat_id, event.message_id)
-                self.telegram.send_message(event.chat_id, format_summary(expense), reply_to=event.message_id, reply_markup=edit_button(expense.id))
-            except IntegrityError:
-                existing = self.store.find_by_update(event.update_id)
-                if existing is None:
-                    return
-            
+            register_cash_payment(self.telegram, self.store, self.tz, self.default_currency, event, total)
             return
-        
+
         try:
             fields = self._parse(pending.field, text)
         except InvalidValue as exc:

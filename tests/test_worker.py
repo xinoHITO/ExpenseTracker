@@ -534,7 +534,7 @@ def test_report_groups_by_currency_and_shows_share():
     ]
     text = format_month_report(2026, 10, rows, to_review=2, undated=3)
     assert "<b>Octubre 2026</b>" in text
-    assert "PEN 400.00</b> · 3 gastos" in text and "🥬Viveres  PEN 300.00 (75%) · 2" in text
+    assert "PEN 400.00</b> · 3 gastos" in text and "🥬Viveres      PEN 300.00 (75%) · 2" in text
     assert "USD 25.00</b> · 1 gasto" in text
     assert "⚠️ 2 por revisar" in text and "3 sin fecha" in text
 
@@ -583,6 +583,44 @@ def test_cancelar_closes_the_open_prompt(saved):
     editor.handle(ev(data=f"f:{expense.id}:total"))
     handler.handle(cmd("cancelar"))
     assert store.get_pending(42) is None and "Cancelado" in tg.sent[-1][1]
+
+
+def _last_expense(store):
+    return store.find_by_update(3000)
+
+
+def test_pago_with_amount_saves_a_cash_expense(commands):
+    tg, store, _, handler = commands
+    handler.handle(cmd("pago", "12,50 taxi"))
+    e = _last_expense(store)
+    assert (e.total, e.currency, e.merchant, e.model) == (Decimal("12.50"), "PEN", "taxi", "manual")
+    assert e.payment_method == "💵Efectivo" and e.telegram_file_unique_id == "manual"
+    assert "12.50" in tg.sent[-1][1]
+
+
+@pytest.mark.parametrize("arg", ["abc", "0", "-5"])
+def test_pago_rejects_bad_amounts(commands, arg):
+    tg, store, _, handler = commands
+    handler.handle(cmd("pago", arg))
+    assert _last_expense(store) is None and "Disculpa" in tg.sent[-1][1]
+
+
+def test_pago_without_amount_asks_then_the_reply_saves(saved):
+    tg, store, _, editor = saved
+    handler = CommandHandler(tg, store)
+    handler.handle(cmd("pago"))
+    pending = store.get_pending(42)
+    assert pending.field == "pago" and pending.expense_id is None
+    editor.handle(ev(kind="reply", text="25", reply_to_message_id=pending.prompt_message_id, update_id=3000))
+    e = _last_expense(store)
+    assert e.total == Decimal("25.00") and store.get_pending(42) is None
+
+
+def test_pago_redelivery_does_not_duplicate(commands):
+    tg, store, _, handler = commands
+    handler.handle(cmd("pago", "10"))
+    handler.handle(cmd("pago", "10"))
+    assert len([m for m in tg.sent if "10.00" in m[1]]) == 1
 
 
 def test_command_event_round_trips_and_consumer_routes_it(sqs_queue, saved):

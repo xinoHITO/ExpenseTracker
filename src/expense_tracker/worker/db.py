@@ -120,15 +120,16 @@ class ExpenseStore:
         with self._sessions() as s:
             return s.scalar(select(Expense).where(Expense.image_sha256 == sha256).order_by(Expense.id))
 
-    def save_with_cash(self,cash_total:float, currency:str,date:dt.date,  update_id: int, chat_id: int,message_id: int) -> Expense:
-        
-        """Store the expense without a photo to analyze"""        
+    def save_with_cash(self, cash_total: float | Decimal, currency: str, date: dt.date, update_id: int,
+                       chat_id: int, message_id: int, merchant: str | None = None) -> Expense:
+        """Store a cash payment that has no photo."""
         expense = Expense(
             update_id=update_id,
             chat_id=chat_id,
             message_id=message_id,
-            telegram_file_unique_id="None",
+            telegram_file_unique_id="manual",
             image_sha256="",
+            merchant=merchant,
             purchase_date=date,
             total=_money(cash_total),
             currency=currency,
@@ -136,7 +137,7 @@ class ExpenseStore:
             payment_method=PaymentMethod.cash.value,
             confidence=1,
             needs_review=False,
-            model="manual"
+            model="manual",
         )
         with self._sessions.begin() as s:
             s.add(expense)
@@ -148,7 +149,7 @@ class ExpenseStore:
         issues = list(result.issues)
         duplicate = self.find_duplicate_image(sha256)
         if duplicate is not None:
-            issues.append(f"misma imagen que un gasto anterior")
+            issues.append("misma imagen que un gasto anterior")
 
         expense = Expense(
             update_id=job.update_id,
