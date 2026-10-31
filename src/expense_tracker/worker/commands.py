@@ -48,13 +48,12 @@ class CommandHandler:
     def _pay(self, event: CommandEvent) -> None:
         try:
             tokens = event.args.split()
-            if len(tokens) > 0 and tokens[0].isdigit():
+            if len(tokens) > 0:                
                 try:
                     total = parse_total(tokens[0])
                 except InvalidValue as exc:
                     self.telegram.send_message(event.chat_id, f"Disculpa, {exc}. Escríbelo de nuevo, o /cancelar.", reply_to=event.message_id)
                     return
-                total = parse_total(tokens[0])
                 date = dt.datetime.now(self.tz).date()                    
                 if total is not None:
                     saved_expense = self.store.save_with_cash(total,date,event.update_id,event.chat_id,event.message_id)

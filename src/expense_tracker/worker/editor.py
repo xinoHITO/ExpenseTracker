@@ -20,6 +20,7 @@ import re
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy.exc import IntegrityError
+from zoneinfo import ZoneInfo
 
 from expense_tracker.messages import EditEvent
 
@@ -91,9 +92,10 @@ def choice_menu(expense_id: int, field: str) -> dict:
 
 
 class ExpenseEditor:
-    def __init__(self, telegram: TelegramClient, store: ExpenseStore):
+    def __init__(self, telegram: TelegramClient, store: ExpenseStore, timezone: str = "America/Lima"):
         self.telegram = telegram
         self.store = store
+        self.tz = ZoneInfo(timezone)
 
     def handle(self, event: EditEvent) -> None:
         if event.kind == "button":
