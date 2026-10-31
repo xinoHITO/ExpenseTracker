@@ -620,9 +620,9 @@ def test_pago_reply_accepts_a_merchant(saved):
     tg, store, _, editor = saved
     CommandHandler(tg, store).handle(cmd("pago"))
     pending = store.get_pending(42)
-    editor.handle(ev(kind="reply", text="12,50 taxi", reply_to_message_id=pending.prompt_message_id, update_id=3000))
+    editor.handle(ev(kind="reply", text="21 heladería 4d", reply_to_message_id=pending.prompt_message_id, update_id=3000))
     e = _last_expense(store)
-    assert e.total == Decimal("12.50") and e.merchant == "taxi"
+    assert e.total == Decimal("21.00") and e.merchant == "heladería 4d"
 
 
 def test_pago_redelivery_does_not_duplicate(commands):
