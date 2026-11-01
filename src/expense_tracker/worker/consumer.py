@@ -105,7 +105,11 @@ class QueueConsumer:
         log.info("polling %s", self.queue_url)
         while not self.stopping.is_set():
             try:
-                self.poll_once()
+                messages_handled = self.poll_once() # This holds for 20 seconds via AWS
+                if messages_handled == 0:
+                    # The queue is empty. Give the CPU/Network hardware a brief 5-second 
+                    # break to completely clear the network stack and drop to low power.
+                    self.stopping.wait(5) 
             except Exception:
                 log.exception("error while polling SQS; retrying in 30 s")
                 self.stopping.wait(30)
