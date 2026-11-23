@@ -250,6 +250,42 @@ def test_telegram_download_and_expired_file():
         tg.download_file("old")
 
 
+def test_telegram_retries_failed_connections_then_sends(caplog):
+    attempts = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        attempts.append(request)
+        if len(attempts) < 3:
+            raise httpx.ConnectTimeout("_ssl.c:993: The handshake operation timed out")
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 77}})
+
+    tg = TelegramClient("TOKEN", httpx.Client(transport=httpx.MockTransport(handle)), retry_delays=(0, 0, 0))
+    assert tg.send_message(42, "hola") == 77
+    assert len(attempts) == 3 and "retrying" in caplog.text
+
+
+def test_telegram_gives_up_after_the_last_retry():
+    def handle(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("network is unreachable")
+
+    tg = TelegramClient("TOKEN", httpx.Client(transport=httpx.MockTransport(handle)), retry_delays=(0, 0))
+    with pytest.raises(httpx.ConnectError):
+        tg.send_message(42, "hola")
+
+
+def test_telegram_does_not_retry_once_the_request_was_sent():
+    attempts = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        attempts.append(request)
+        raise httpx.ReadTimeout("no answer")
+
+    tg = TelegramClient("TOKEN", httpx.Client(transport=httpx.MockTransport(handle)), retry_delays=(0, 0))
+    with pytest.raises(httpx.ReadTimeout):
+        tg.send_message(42, "hola")
+    assert len(attempts) == 1  # Telegram may have sent it already: no duplicate message
+
+
 # --- processor + db ------------------------------------------------------
 
 def test_process_stores_expense_and_replies(job, jpeg_bytes, store):

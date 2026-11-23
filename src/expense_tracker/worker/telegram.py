@@ -1,10 +1,22 @@
-"""The two Bot API calls the worker needs: download a file, send a message."""
+"""The Bot API calls the worker needs: download a file, send and edit messages."""
 
 from __future__ import annotations
+
+import logging
+import time
 
 import httpx
 
 API = "https://api.telegram.org"
+
+log = logging.getLogger(__name__)
+
+# Connecting can fail now and then (e.g. a TLS handshake that times out). Those errors happen
+# before the request reaches Telegram, so retrying them can never send a message twice.
+# Errors after the request left (read timeouts) are not retried here: Telegram may have
+# acted on it already.
+RETRY_DELAYS = (1, 3, 8)  # seconds between attempts: 4 attempts, ~12 s in the worst case
+TIMEOUT = httpx.Timeout(30, connect=10)
 
 
 class TelegramError(Exception):
@@ -17,12 +29,22 @@ class TelegramFileGone(TelegramError):
 
 
 class TelegramClient:
-    def __init__(self, token: str, client: httpx.Client | None = None):
+    def __init__(self, token: str, client: httpx.Client | None = None, retry_delays: tuple[float, ...] = RETRY_DELAYS):
         self._token = token
-        self._http = client or httpx.Client(timeout=30)
+        self._http = client or httpx.Client(timeout=TIMEOUT)
+        self._retry_delays = retry_delays
+
+    def _request(self, method: str, url: str, **kwargs) -> httpx.Response:
+        for delay in self._retry_delays:
+            try:
+                return self._http.request(method, url, **kwargs)
+            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
+                log.warning("could not connect to Telegram (%s); retrying in %s s", exc, delay)
+                time.sleep(delay)
+        return self._http.request(method, url, **kwargs)  # last attempt: errors go to the caller
 
     def _call(self, method: str, **params) -> dict:
-        resp = self._http.post(f"{API}/bot{self._token}/{method}", json=params)
+        resp = self._request("POST", f"{API}/bot{self._token}/{method}", json=params)
         data = resp.json()
         if not data.get("ok"):
             desc = data.get("description", resp.text)
@@ -33,7 +55,7 @@ class TelegramClient:
 
     def download_file(self, file_id: str) -> bytes:
         info = self._call("getFile", file_id=file_id)
-        resp = self._http.get(f"{API}/file/bot{self._token}/{info['file_path']}")
+        resp = self._request("GET", f"{API}/file/bot{self._token}/{info['file_path']}")
         resp.raise_for_status()
         return resp.content
 
