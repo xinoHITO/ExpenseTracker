@@ -10,6 +10,7 @@ from expense_tracker.messages import CommandEvent
 from expense_tracker.worker.editor import InvalidValue, parse_total
 
 from .db import ExpenseStore
+from .listing import ExpenseLister
 from .payments import register_cash_payment
 from .report import format_month_report, parse_month_arg
 from .telegram import TelegramClient
@@ -22,14 +23,16 @@ class CommandHandler:
         self.store = store
         self.tz = ZoneInfo(timezone)
         self.default_currency = default_currency
+        self.lister = ExpenseLister(telegram, store)  # also answers the taps on its category buttons
         self._commands = {"mes": self._month,
+                          "gastos": self._expenses,
                           "pago": self._pay,
                           "cancelar": self._cancel}
 
     def handle(self, event: CommandEvent) -> None:
         command = self._commands.get(event.command)
         if command is None:
-            self._say(event, "No conozco ese comando. Prueba /mes o /pago.")
+            self._say(event, "No conozco ese comando. Prueba /mes, /gastos o /pago.")
             return
         command(event)
 
@@ -45,6 +48,14 @@ class CommandHandler:
         year, month = asked
         to_review, undated = self.store.month_flags(year, month)
         self._say(event, format_month_report(year, month, self.store.month_summary(year, month), to_review, undated))
+
+    def _expenses(self, event: CommandEvent) -> None:
+        today = dt.datetime.now(self.tz).date()
+        asked = parse_month_arg(event.args, today)
+        if asked is None:
+            self._say(event, "No entendí el mes. Prueba /gastos, /gastos 10 o /gastos octubre.")
+            return
+        self.lister.send_picker(event.chat_id, event.message_id, *asked)
 
     def _pay(self, event: CommandEvent) -> None:
         tokens = event.args.split()

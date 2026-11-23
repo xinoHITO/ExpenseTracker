@@ -29,7 +29,12 @@ log.setLevel(logging.INFO)
 IMAGE_MIME_PREFIX = "image/"
 HELP_TEXT = (
     "Envíame una foto de un recibo y registraré el gasto.\n"
-    "Consejo: puedes añadir un texto a la foto, por ejemplo una categoría (\"comida\") o el metodo de pago (yape,plin,tarjeta), y lo tendré en cuenta."
+    "Consejo: puedes añadir un texto a la foto, por ejemplo una categoría (\"comida\") o el metodo de pago (yape,plin,tarjeta), y lo tendré en cuenta.\n\n"
+    "Comandos:\n"
+    "/mes [mes] — resumen del mes por categoría\n"
+    "/gastos [mes] — elige una categoría y te muestro cada gasto\n"
+    "/pago 12.50 [vendedor] — registra un pago en efectivo sin foto\n"
+    "/cancelar — cancela la edición abierta"
 )
 
 # Replaces the tapped button until the worker finishes; taps on it ("noop") are ignored.
@@ -37,6 +42,7 @@ PROCESSING_MARKUP = {"inline_keyboard": [[{"text": "⏳ Procesando…", "callbac
 
 # Commands whose answer takes a while get an instant acknowledgement from the Lambda itself.
 COMMAND_ACKS = {"mes": "⏳ Procesando reporte del mes…",
+                "gastos": "⏳ Buscando categorías…",
                 "pago": "⏳ Procesando pago..."
                 }
 

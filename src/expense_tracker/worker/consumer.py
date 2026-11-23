@@ -61,11 +61,13 @@ class QueueConsumer:
             self._delete(msg)
             return
 
-        #2nd flow: the user pressed on of the edit buttons in a receipt
+        #2nd flow: the user pressed a button: a /gastos category, or an edit button of a receipt
         if isinstance(job, EditEvent):
-            self._handle_event(msg, job, self.editor, attempts)
+            lister = self.commands.lister if self.commands is not None else None
+            handler = lister if lister is not None and lister.handles(job) else self.editor
+            self._handle_event(msg, job, handler, attempts)
             return
-        #3rd flow: the user input a command (/mes /start /help)
+        #3rd flow: the user input a command (/mes, /gastos, /pago, /cancelar)
         if isinstance(job, CommandEvent):
             self._handle_event(msg, job, self.commands, attempts)
             return

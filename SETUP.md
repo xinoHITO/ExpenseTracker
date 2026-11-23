@@ -245,10 +245,13 @@ Button taps travel through the same queue, so after updating the code:
 
 ### Commands
 - `/mes` shows the expenses of the current month (by the purchase date stored on each expense), grouped by currency and category. `/mes 9`, `/mes septiembre` and `/mes sep 2025` show other months. A month name with no year means the most recent such month that is not in the future. "This month" uses `TIMEZONE` in `.env` (default `America/Lima`).
+- `/gastos` sends one button per category that has expenses this month (with how many). Tapping one sends every expense of that category: date, merchant, total and payment method, plus the total per currency (⚠️ marks expenses still to review). The buttons stay, so you can open other categories from the same message. `/gastos octubre` (or `/gastos 10`, `/gastos oct 2025`) does the same for another month, reading the month like `/mes`. Expenses without a date are not listed.
 - `/cancelar` closes an open edit prompt.
 - `/start` and `/help` are answered by the Lambda and need no worker.
 
-Commands travel through the queue as their own message type, so after updating run `pip install -e ".[worker]"` (new `tzdata` dependency), `sam build -t infra/template.yaml`, `sam deploy`, and restart the worker. To list them in Telegram's command menu, send `/setcommands` to @BotFather once and answer with `mes - Resumen de gastos del mes`, `pago - Registrar un pago en efectivo` and `cancelar - Cancelar la edición abierta`.
+Commands travel through the queue as their own message type, so after updating run `pip install -e ".[worker]"` (new `tzdata` dependency), `sam build -t infra/template.yaml`, `sam deploy`, and restart the worker. To list them in Telegram's command menu, send `/setcommands` to @BotFather once and answer with `mes - Resumen de gastos del mes`, `gastos - Gastos de una categoría`, `pago - Registrar un pago en efectivo` and `cancelar - Cancelar la edición abierta`.
+
+`/gastos` needs no database change: update the code, `sam build -t infra/template.yaml`, `sam deploy` (for the "Buscando categorías…" reply and the new `/help` text) and restart the worker.
 
 `/pago 12.50 taxi` registers a cash payment without a photo (today's date, default currency, optional merchant); a bare `/pago` asks for the amount. Because `pending_edits.expense_id` is now nullable, drop that table once in each existing database so it is recreated: `DROP TABLE IF EXISTS pending_edits;`.
 

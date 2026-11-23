@@ -20,6 +20,11 @@ alarms, SNS email, one budget). The queue message carries only Telegram ids, so
 no image is ever stored in AWS. The worker only makes outbound connections, so
 your home network needs no open ports.
 
+Bot commands (answered by the worker through the same queue):
+`/mes [mes]` monthly summary by category, `/gastos [mes]` pick a category from
+buttons and list each of its expenses, `/pago 12.50 [vendedor]` cash expense
+without a photo, `/cancelar` close an open edit. Details in [SETUP.md](SETUP.md#commands).
+
 ## Layout
 
 | Path | What it is |

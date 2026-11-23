@@ -36,6 +36,11 @@ def _utcnow() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)
 
 
+def month_range(year: int, month: int) -> tuple[dt.date, dt.date]:
+    """First day of the month and first day of the next one (end excluded)."""
+    return dt.date(year, month, 1), dt.date(year + (month == 12), month % 12 + 1, 1)
+
+
 def _money(value: float | None) -> Decimal | None:
     return None if value is None else Decimal(str(round(value, 2)))
 
@@ -234,8 +239,7 @@ class ExpenseStore:
 
     def month_summary(self, year: int, month: int) -> list[tuple[str, str, Decimal, int]]:
         """(category, currency, total, count) for one calendar month."""
-        start = dt.date(year, month, 1)
-        end = dt.date(year + (month == 12), month % 12 + 1, 1)
+        start, end = month_range(year, month)
         with self._sessions() as s:
             rows = s.execute(
                 select(Expense.category, Expense.currency, func.sum(Expense.total), func.count())
@@ -245,10 +249,37 @@ class ExpenseStore:
             )
             return [(c, cur, t or Decimal(0), n) for c, cur, t, n in rows]
 
+    def month_categories(self, year: int, month: int) -> list[tuple[str, int]]:
+        """(category, count) of the dated expenses of one month, most used first."""
+        start, end = month_range(year, month)
+        with self._sessions() as s:
+            rows = s.execute(
+                select(Expense.category, func.count())
+                .where(Expense.purchase_date >= start, Expense.purchase_date < end)
+                .group_by(Expense.category)
+                .order_by(func.count().desc(), Expense.category)
+            )
+            return [(c, n) for c, n in rows]
+
+    def month_expenses(self, year: int, month: int, category: str) -> list[Expense]:
+        """The expenses of one category in one month, oldest first."""
+        start, end = month_range(year, month)
+        with self._sessions() as s:
+            return list(
+                s.scalars(
+                    select(Expense)
+                    .where(
+                        Expense.purchase_date >= start,
+                        Expense.purchase_date < end,
+                        Expense.category == category,
+                    )
+                    .order_by(Expense.purchase_date, Expense.id)
+                )
+            )
+
     def month_flags(self, year: int, month: int) -> tuple[int, int]:
         """(expenses of that month still flagged for review, expenses with no date at all)."""
-        start = dt.date(year, month, 1)
-        end = dt.date(year + (month == 12), month % 12 + 1, 1)
+        start, end = month_range(year, month)
         with self._sessions() as s:
             to_review = s.scalar(
                 select(func.count()).where(
