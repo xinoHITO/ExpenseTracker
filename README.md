@@ -22,7 +22,7 @@ your home network needs no open ports.
 
 Bot commands (answered by the worker through the same queue):
 `/mes [mes]` monthly summary by category, `/gastos [mes]` pick a category from
-buttons and list each of its expenses, `/pago 12.50 [vendedor]` cash expense
+buttons and list each of its expenses, `/metodos [mes]` the same by payment method, `/pago 12.50 [vendedor]` cash expense
 without a photo, `/cancelar` close an open edit. Details in [SETUP.md](SETUP.md#commands).
 
 ## Layout

@@ -209,12 +209,20 @@ def test_gastos_is_enqueued_with_its_month_and_acknowledged(queue):
     assert (event.command, event.args) == ("gastos", "octubre")
 
 
+def test_metodos_is_enqueued_and_acknowledged(queue):
+    sqs, url = queue
+    resp = handler.lambda_handler(make_event(command_update("/metodos")), None)
+    assert "Buscando métodos de pago" in json.loads(resp["body"])["text"]
+    [msg] = received(sqs, url)
+    assert parse_job(msg["Body"]).command == "metodos"
+
+
 def test_start_and_help_stay_in_the_lambda(queue):
     sqs, url = queue
     for text in ("/start", "/help", "/help@mi_bot"):
         resp = handler.lambda_handler(make_event(command_update(text)), None)
         text = json.loads(resp["body"])["text"]
-        assert "recibo" in text and "/gastos" in text
+        assert "recibo" in text and "/gastos" in text and "/metodos" in text
     assert received(sqs, url) == []
 
 

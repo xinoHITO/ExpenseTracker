@@ -712,8 +712,8 @@ def test_unknown_currency_falls_back_to_default_and_is_flagged():
 
 # --- /gastos ---------------------------------------------------------------
 
-from expense_tracker.worker.listing import category_menu, format_category_list  # noqa: E402
-from expense_tracker.worker.schema import Category  # noqa: E402
+from expense_tracker.worker.listing import BY_CATEGORY, BY_PAYMENT_METHOD, format_group_list, group_menu  # noqa: E402
+from expense_tracker.worker.schema import Category, PaymentMethod  # noqa: E402
 
 
 def _picker_buttons(markup):
@@ -743,31 +743,76 @@ def test_gastos_with_a_bad_argument_explains(commands):
 def test_tapping_a_category_lists_its_expenses_and_restores_the_picker(commands):
     tg, store, _, handler = commands
     handler.handle(cmd("pago", "12,50 taxi"))  # 💵Efectivo, category Otros, dated today (not October)
-    handler.lister.handle(ev(data="g:2026-10:🥬Viveres", message_id=600))
+    handler.by_category.handle(ev(data="g:2026-10:🥬Viveres", message_id=600))
     text = tg.sent[-1][1]
     assert "🥬Viveres" in text and "20/10" in text and "PEN 23.60" in text and "1 gasto" in text
     assert "taxi" not in text
-    assert tg.markup_edits[-1] == (600, category_menu(2026, 10, [("🥬Viveres", 1)]))
+    assert tg.markup_edits[-1] == (600, group_menu(BY_CATEGORY, 2026, 10, [("🥬Viveres", 1)]))
 
 
 def test_category_list_sums_per_currency_and_flags_review():
     def e(day, total, currency="PEN", review=False):
         return SimpleNamespace(purchase_date=dt.date(2026, 10, day), merchant="Tambo", total=Decimal(total),
                                currency=currency, payment_method="💳Tarjeta", needs_review=review)
-    [text] = format_category_list(2026, 10, "🍔Comida", [e(1, "10.00"), e(2, "5.50", review=True), e(3, "3", "USD")])
+    [text] = format_group_list(BY_CATEGORY, 2026, 10, "🍔Comida", [e(1, "10.00"), e(2, "5.50", review=True), e(3, "3", "USD")])
     assert "PEN 15.50" in text and "USD 3.00" in text and "3 gastos" in text and "⚠️ 02/10" in text
 
 
 def test_long_category_lists_are_split_under_the_telegram_limit():
     rows = [SimpleNamespace(purchase_date=dt.date(2026, 10, 1), merchant="x" * 80, total=Decimal(1), currency="PEN",
                             payment_method=None, needs_review=False)] * 200
-    messages = format_category_list(2026, 10, "Otros", rows)
+    messages = format_group_list(BY_CATEGORY, 2026, 10, "Otros", rows)
     assert len(messages) > 1 and all(len(m) <= 4096 for m in messages) and "200 gastos" in messages[-1]
 
 
 def test_category_buttons_fit_in_telegram_callback_data():
-    menu = category_menu(2026, 12, [(c.value, 1) for c in Category])
-    assert all(len(b["callback_data"].encode()) <= 64 for b in _picker_buttons(menu))
+    menus = [group_menu(BY_CATEGORY, 2026, 12, [(c.value, 1) for c in Category]),
+             group_menu(BY_PAYMENT_METHOD, 2026, 12, [(p.value, 1) for p in PaymentMethod] + [(None, 1)])]
+    assert all(len(b["callback_data"].encode()) <= 64 for m in menus for b in _picker_buttons(m))
+
+
+# --- /metodos -------------------------------------------------------------
+
+def test_metodos_shows_the_payment_methods_of_the_month(commands):
+    tg, _, _, handler = commands
+    handler.handle(cmd("metodos", "octubre 2026"))
+    assert "octubre 2026" in tg.sent[-1][1] and "Elige un método de pago" in tg.sent[-1][1]
+    buttons = _picker_buttons(tg.markups[-1])
+    assert [(b["text"], b["callback_data"]) for b in buttons] == [("💳Tarjeta (1)", "m:2026-10:💳Tarjeta")]
+
+
+def test_metodos_with_a_bad_argument_explains(commands):
+    tg, _, _, handler = commands
+    handler.handle(cmd("metodos", "hola"))
+    assert "No entendí el mes. Prueba /metodos" in tg.sent[-1][1]
+
+
+def test_tapping_a_payment_method_lists_its_expenses_with_their_category(commands):
+    tg, _, _, handler = commands
+    handler.by_payment_method.handle(ev(data="m:2026-10:💳Tarjeta", message_id=600))
+    text = tg.sent[-1][1]
+    assert "💳Tarjeta" in text and "20/10" in text and "PEN 23.60" in text and "🥬Viveres" in text
+    assert tg.markup_edits[-1] == (600, group_menu(BY_PAYMENT_METHOD, 2026, 10, [("💳Tarjeta", 1)]))
+
+
+def test_expenses_without_payment_method_get_their_own_button(commands):
+    tg, store, _, handler = commands
+    [expense] = store.month_expenses(2026, 10, "category", "🥬Viveres")
+    store.update_fields(expense.id, payment_method=None)
+    handler.handle(cmd("metodos", "octubre 2026"))
+    [button] = _picker_buttons(tg.markups[-1])
+    assert (button["text"], button["callback_data"]) == ("Sin método (1)", "m:2026-10:")
+    handler.by_payment_method.handle(ev(data="m:2026-10:", message_id=600))
+    assert "Sin método" in tg.sent[-1][1] and "PEN 23.60" in tg.sent[-1][1]
+
+
+def test_consumer_routes_metodos_taps_to_the_payment_lister(sqs_queue, saved):
+    sqs, url = sqs_queue
+    tg, store, _, editor = saved
+    sqs.send_message(QueueUrl=url, MessageBody=ev(data="m:2026-10:💳Tarjeta").to_json())
+    proc = ReceiptProcessor(tg, ollama([]), store)
+    QueueConsumer(sqs, url, proc, editor=editor, commands=CommandHandler(tg, store), wait_seconds=1).poll_once()
+    assert count(sqs, url) == 0 and "PEN 23.60" in tg.sent[-1][1] and "🥬Viveres" in tg.sent[-1][1]
 
 
 def test_consumer_routes_gastos_taps_to_the_lister(sqs_queue, saved):

@@ -249,20 +249,25 @@ class ExpenseStore:
             )
             return [(c, cur, t or Decimal(0), n) for c, cur, t, n in rows]
 
-    def month_categories(self, year: int, month: int) -> list[tuple[str, int]]:
-        """(category, count) of the dated expenses of one month, most used first."""
+    # Columns the /gastos and /metodos pickers may group by.
+    GROUP_COLUMNS = {"category": Expense.category, "payment_method": Expense.payment_method}
+
+    def month_groups(self, year: int, month: int, field: str) -> list[tuple[str | None, int]]:
+        """(value, count) of `field` over the dated expenses of one month, most used first."""
+        column = self.GROUP_COLUMNS[field]
         start, end = month_range(year, month)
         with self._sessions() as s:
             rows = s.execute(
-                select(Expense.category, func.count())
+                select(column, func.count())
                 .where(Expense.purchase_date >= start, Expense.purchase_date < end)
-                .group_by(Expense.category)
-                .order_by(func.count().desc(), Expense.category)
+                .group_by(column)
+                .order_by(func.count().desc(), column)
             )
-            return [(c, n) for c, n in rows]
+            return [(v, n) for v, n in rows]
 
-    def month_expenses(self, year: int, month: int, category: str) -> list[Expense]:
-        """The expenses of one category in one month, oldest first."""
+    def month_expenses(self, year: int, month: int, field: str, value: str | None) -> list[Expense]:
+        """The expenses of one month whose `field` equals `value` (None: no value), oldest first."""
+        column = self.GROUP_COLUMNS[field]
         start, end = month_range(year, month)
         with self._sessions() as s:
             return list(
@@ -271,7 +276,7 @@ class ExpenseStore:
                     .where(
                         Expense.purchase_date >= start,
                         Expense.purchase_date < end,
-                        Expense.category == category,
+                        column.is_(None) if value is None else column == value,
                     )
                     .order_by(Expense.purchase_date, Expense.id)
                 )

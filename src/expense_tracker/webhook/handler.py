@@ -33,6 +33,7 @@ HELP_TEXT = (
     "Comandos:\n"
     "/mes [mes] — resumen del mes por categoría\n"
     "/gastos [mes] — elige una categoría y te muestro cada gasto\n"
+    "/metodos [mes] — elige un método de pago y te muestro cada gasto\n"
     "/pago 12.50 [vendedor] — registra un pago en efectivo sin foto\n"
     "/cancelar — cancela la edición abierta"
 )
@@ -43,6 +44,7 @@ PROCESSING_MARKUP = {"inline_keyboard": [[{"text": "⏳ Procesando…", "callbac
 # Commands whose answer takes a while get an instant acknowledgement from the Lambda itself.
 COMMAND_ACKS = {"mes": "⏳ Procesando reporte del mes…",
                 "gastos": "⏳ Buscando categorías…",
+                "metodos": "⏳ Buscando métodos de pago…",
                 "pago": "⏳ Procesando pago..."
                 }
 
@@ -226,7 +228,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         #enqueue succeded! we're done so we send an OK response... the worker will consume the enqueued message later
         return _response(200)
     
-    #3rd flow: a slash command (/mes, /cancelar) the worker answers
+    #3rd flow: a slash command (/mes, /gastos, /metodos, /pago, /cancelar) the worker answers
     if job is None and (command := extract_command(update)) is not None:
         if not _enqueue(command.to_json(), command.update_id):
             return _response(500)
